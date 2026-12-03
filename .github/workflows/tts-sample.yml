@@ -7,27 +7,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: pip install -q edge-tts gTTS piper-tts imageio-ffmpeg
+      - run: pip install -q edge-tts piper-tts imageio-ffmpeg
       - name: make samples
         run: |
+          set +e
           mkdir -p docs/tts && cd docs/tts
           FF=$(python -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')
           T="خیلیا وقتی اسم پلاک موقت میاد، فکر می‌کنن دارن پولشون رو دور می‌ریزن! اما واقعاً همه‌چیز همونیه که شنیدیم؟ امروز تو مجله واردات خودرو بهت می‌گیم بعد از ده سال چه اتفاقی برای ماشینت می‌افته."
           HTML='<meta charset=utf-8><body style="font-family:tahoma;direction:rtl;padding:30px;font-size:20px"><h3>نمونه صداها</h3>'
-          add(){ [ -s "$1" ] && HTML="$HTML<p>$2:<br><audio controls src=\"$1\"></audio></p>"; }
-          # 1) Microsoft
-          edge-tts --voice fa-IR-FaridNeural --text "$T" --write-media farid.mp3 || true; add farid.mp3 "۱- مایکروسافت، مرد (فرید)"
-          edge-tts --voice fa-IR-DilaraNeural --text "$T" --write-media dilara.mp3 || true; add dilara.mp3 "۲- مایکروسافت، زن (دلارا)"
-          # 2) Google
-          python -c "from gtts import gTTS;import sys;gTTS(sys.argv[1],lang='fa').save('google.mp3')" "$T" || true; add google.mp3 "۳- گوگل"
-          # 3) Piper (open-source, Persian voices)
+          add(){ if [ -s "$1" ]; then HTML="$HTML<p>$2:<br><audio controls src=\"$1\"></audio></p>"; fi; }
+          edge-tts --voice fa-IR-FaridNeural --text "$T" --write-media farid.mp3; add farid.mp3 "مایکروسافت، مرد (فرید)"
+          edge-tts --voice fa-IR-DilaraNeural --text "$T" --write-media dilara.mp3; add dilara.mp3 "مایکروسافت، زن (دلارا)"
           for v in amir gyro ganji ganji_adabi reza_ibrahim; do
             B=https://huggingface.co/rhasspy/piper-voices/resolve/main/fa/fa_IR/$v/medium/fa_IR-$v-medium.onnx
-            curl -sfL -o m.onnx "$B" && curl -sfL -o m.onnx.json "$B.json" || continue
-            echo "$T" | piper -m m.onnx --output_file p.wav 2>/dev/null || echo "$T" | piper -m m.onnx -f p.wav || continue
-            "$FF" -y -loglevel error -i p.wav -b:a 128k piper-$v.mp3 && add piper-$v.mp3 "پایپر ($v)"
+            curl -sfL -o m.onnx "$B" && curl -sfL -o m.onnx.json "$B.json" || { echo "no voice $v"; continue; }
+            echo "$T" | piper -m m.onnx --output_file p.wav || echo "$T" | piper -m m.onnx -f p.wav
+            [ -s p.wav ] && "$FF" -y -loglevel error -i p.wav -b:a 128k piper-$v.mp3
+            add piper-$v.mp3 "پایپر - صدای $v"
+            rm -f p.wav
           done
-          rm -f m.onnx m.onnx.json p.wav
+          rm -f m.onnx m.onnx.json
           echo "$HTML" > index.html
           ls -la
       - run: |
