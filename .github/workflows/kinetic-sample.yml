@@ -1,0 +1,37 @@
+name: kinetic-sample
+on:
+  workflow_dispatch:
+    inputs:
+      id: {default: "kin1"}
+      voice: {default: ""}
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ID: ${{ inputs.id }}
+      VOICE_TEXT: ${{ inputs.voice }}
+      ELEVEN_KEY: ${{ secrets.ELEVEN_KEY }}
+      VOICE_ID: ${{ vars.VOICE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: |
+          pip install -q pillow arabic-reshaper python-bidi numpy scipy imageio-ffmpeg
+          if ! command -v ffmpeg >/dev/null; then
+            mkdir -p "$HOME/bin" && ln -sf "$(python -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')" "$HOME/bin/ffmpeg"
+            echo "$HOME/bin" >> "$GITHUB_PATH"
+          fi
+      - name: fonts
+        run: |
+          mkdir -p fonts
+          for w in Black Medium; do
+            [ -s fonts/Vazirmatn-$w.ttf ] || curl -sfL -o fonts/Vazirmatn-$w.ttf https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/ttf/Vazirmatn-$w.ttf
+          done
+      - run: python gen_music.py
+      - run: python kinetic.py
+      - run: |
+          git config user.name chilak-bot && git config user.email bot@chilakparvaz.co.ir
+          git add -A docs && git commit -qm "kinetic $ID" && git push -q
