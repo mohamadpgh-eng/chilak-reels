@@ -8,6 +8,7 @@ on:
       title: {default: "شروع فروش ۳ تویوتای وارداتی در آذر ۱۴۰۵"}
       photo: {default: "https://upload.wikimedia.org/wikipedia/commons/a/a4/2019_Toyota_Corolla_Icon_Tech_VVT-i_Hybrid_1.8.jpg"}
       caption: {default: "test"}
+      voice: {default: ""}
 permissions:
   contents: write
 concurrency: {group: render, cancel-in-progress: false}
@@ -21,6 +22,9 @@ jobs:
       PHOTO: ${{ github.event.client_payload.photo || inputs.photo }}
       CAPTION: ${{ github.event.client_payload.caption || inputs.caption }}
       REEL_HOOK: ${{ secrets.MAKE_REEL_HOOK }}
+      VOICE_TEXT: ${{ github.event.client_payload.voice || inputs.voice }}
+      ELEVEN_KEY: ${{ secrets.ELEVEN_KEY }}
+      VOICE_ID: ${{ vars.VOICE_ID }}
     steps:
       - uses: actions/checkout@v4
       - name: tools (pip only, no slow apt)
