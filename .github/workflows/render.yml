@@ -39,14 +39,14 @@ jobs:
           ls -t docs/r/*.mp4 2>/dev/null | tail -n +41 | while read f; do rm -f "$f" "${f%.mp4}.jpg"; done
           git config user.name chilak-bot && git config user.email bot@chilakparvaz.co.ir
           git add -A docs && git commit -qm "reel $ID" && git push -q
-      - name: wait for pages + send to Make
+      - name: wait for pages + send to Make (manual runs = preview only)
         run: |
           export URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/r/$ID.mp4"
           for i in $(seq 1 40); do
             [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL")" = "200" ] && break; sleep 15
           done
           echo "video: $URL"
-          if [ -n "$REEL_HOOK" ]; then
+          if [ -n "$REEL_HOOK" ] && [ "$GITHUB_EVENT_NAME" = "repository_dispatch" ]; then
             python -c "import json,os;print(json.dumps({'video_url':os.environ['URL'],'cover_url':os.environ['URL'][:-4]+'.jpg','caption':os.environ['CAPTION']}))" > p.json
             curl -s -X POST -H 'Content-Type: application/json' --data @p.json "$REEL_HOOK"
           fi
