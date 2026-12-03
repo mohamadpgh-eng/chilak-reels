@@ -1,0 +1,21 @@
+name: tts-sample
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  tts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q edge-tts
+      - name: make samples
+        run: |
+          mkdir -p docs/tts
+          T="خیلیا وقتی اسم پلاک موقت میاد، فکر می‌کنن دارن پولشون رو دور می‌ریزن! اما واقعاً همه‌چیز همونیه که شنیدیم؟ امروز تو مجله واردات خودرو بهت می‌گیم بعد از ده سال چه اتفاقی برای ماشینت می‌افته."
+          edge-tts --voice fa-IR-FaridNeural --text "$T" --write-media docs/tts/farid.mp3
+          edge-tts --voice fa-IR-DilaraNeural --text "$T" --write-media docs/tts/dilara.mp3
+          edge-tts --voice fa-IR-FaridNeural --rate=+8% --text "$T" --write-media docs/tts/farid-fast.mp3
+          printf '<meta charset=utf-8><body style="font-family:tahoma;direction:rtl;padding:30px;font-size:20px"><h3>نمونه صدا</h3><p>مرد (فرید):<br><audio controls src="farid.mp3"></audio></p><p>مرد تندتر:<br><audio controls src="farid-fast.mp3"></audio></p><p>زن (دلارا):<br><audio controls src="dilara.mp3"></audio></p>' > docs/tts/index.html
+      - run: |
+          git config user.name chilak-bot && git config user.email bot@chilakparvaz.co.ir
+          git add -A docs && git commit -qm "tts samples" && git push -q
