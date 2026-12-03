@@ -100,19 +100,49 @@ ov.save(f"{OUT}/{ID}_ov.png")
 # cover image (also usable as 4:5 / 9:16 thumbnail)
 Image.alpha_composite(bg.convert("RGBA"), ov).convert("RGB").save(f"{OUT}/{ID}.jpg", quality=90)
 
-# 10s video: slow zoom on blurred background, static overlay (photo + text), original music
-import hashlib, glob
+# optional voice-over (ElevenLabs). No key / error -> silent music-only reel as before
+import hashlib, glob, json, wave
+VOICE_TEXT = os.environ.get("VOICE_TEXT", "").strip()
+VOICE_ID = os.environ.get("VOICE_ID", "").strip() or "pqHfZKP75CvOlQylNhV4"  # Bill
+voice = None
+if os.environ.get("VOICE_FILE"):
+    voice = os.environ["VOICE_FILE"]
+elif VOICE_TEXT and os.environ.get("ELEVEN_KEY"):
+    for model in ("eleven_v3", "eleven_multilingual_v2"):
+        try:
+            req = urllib.request.Request(
+                f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}?output_format=mp3_44100_128",
+                data=json.dumps({"text": VOICE_TEXT, "model_id": model}).encode(),
+                headers={"xi-api-key": os.environ["ELEVEN_KEY"], "Content-Type": "application/json", "Accept": "audio/mpeg"})
+            open(f"{OUT}/{ID}_voice.mp3", "wb").write(urllib.request.urlopen(req, timeout=120).read())
+            voice = f"{OUT}/{ID}_voice.mp3"; print("voice ok:", model); break
+        except Exception as e:
+            print("voice failed", model, e)
+DUR = 10.0
+if voice:
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", voice, "-ac", "1", "-ar", "16000", f"{OUT}/{ID}_v.wav"], check=True)
+    with wave.open(f"{OUT}/{ID}_v.wav") as w:
+        DUR = min(60.0, max(8.0, w.getnframes() / w.getframerate() + 1.5))
+    os.remove(f"{OUT}/{ID}_v.wav")
+FR = int(DUR * 30)
+
+# video: slow zoom on blurred background, static overlay (photo + text), voice + original music underneath
 tracks = sorted(glob.glob("music/*.m4a"))
 audio = ["-i", tracks[int(hashlib.md5(ID.encode()).hexdigest(), 16) % len(tracks)]] if tracks else \
     ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
+if voice:
+    audio += ["-i", voice]
+    amix = "[2:a]volume=0.18,afade=t=in:d=0.5[m];[3:a]adelay=400|400,volume=1.6[vo];[m][vo]amix=inputs=2:duration=first:normalize=0,afade=t=out:st=%.2f:d=1.2,aresample=44100[a]" % (DUR - 1.2)
+else:
+    amix = "[2:a]afade=t=out:st=%.2f:d=1.5,aresample=44100[a]" % (DUR - 1.5)
 subprocess.run([
-    "ffmpeg", "-y", "-loop", "1", "-i", f"{OUT}/{ID}_bg.jpg", "-i", f"{OUT}/{ID}_ov.png", *audio,
+    "ffmpeg", "-y", "-loop", "1", "-i", f"{OUT}/{ID}_bg.jpg", "-i", f"{OUT}/{ID}_ov.png", "-stream_loop", "-1", *audio,
     "-filter_complex",
-    "[0]scale=2160:3840,zoompan=z='min(zoom+0.0007,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=300:s=1080x1920:fps=30[v];"
-    "[v][1]overlay=0:0,format=yuv420p[out];[2:a]afade=t=out:st=8.5:d=1.5,aresample=44100[a]",
-    "-map", "[out]", "-map", "[a]", "-t", "10", "-r", "30",
+    f"[0]scale=2160:3840,zoompan=z='min(zoom+{0.18 / FR:.6f},1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={FR}:s=1080x1920:fps=30[v];"
+    "[v][1]overlay=0:0,format=yuv420p[out];" + amix,
+    "-map", "[out]", "-map", "[a]", "-t", f"{DUR:.2f}", "-r", "30",
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-profile:v", "high", "-movflags", "+faststart",
     "-c:a", "aac", "-b:a", "128k", "-ar", "44100", f"{OUT}/{ID}.mp4"], check=True)
-for f in (f"{OUT}/{ID}_bg.jpg", f"{OUT}/{ID}_ov.png"):
-    os.remove(f)
+for f in (f"{OUT}/{ID}_bg.jpg", f"{OUT}/{ID}_ov.png", f"{OUT}/{ID}_voice.mp3"):
+    if os.path.exists(f): os.remove(f)
 print("done", ID, "raqm" if RAQM else "basic")
