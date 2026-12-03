@@ -35,6 +35,8 @@ def text_rtl(draw, xy_right, y, s, f, fill):
 
 def load_photo():
     try:
+        if os.path.exists(PHOTO):
+            return Image.open(PHOTO).convert("RGB")
         req = urllib.request.Request(PHOTO, headers={"User-Agent": "Mozilla/5.0 ChilakReels"})
         return Image.open(io.BytesIO(urllib.request.urlopen(req, timeout=30).read())).convert("RGB")
     except Exception as e:
@@ -51,15 +53,22 @@ def cover(img, w, h):
 
 
 photo = load_photo()
-# background layer (zoomed by ffmpeg): blurred cover + sharp photo band in the middle
-bg = cover(photo, W, H).filter(ImageFilter.GaussianBlur(28))
-band = cover(photo, W, 1080)
-bg.paste(band, (0, 330))
+# background layer (slow zoom by ffmpeg): blurred, darkened full-screen version of the photo
+bg = cover(photo, W, H).filter(ImageFilter.GaussianBlur(30))
+bg = Image.blend(bg, Image.new("RGB", (W, H), (10, 16, 40)), 0.35)
 bg.save(f"{OUT}/{ID}_bg.jpg", quality=92)
+
+# whole photo, never cropped: fit inside the free area between the top bar and the headline
+BOX_W, BOX_H, BOX_TOP = W - 40, 960, 332
+r = min(BOX_W / photo.width, BOX_H / photo.height)
+ph = photo.resize((int(photo.width * r), int(photo.height * r)), Image.LANCZOS)
+px, py = (W - ph.width) // 2, BOX_TOP + (BOX_H - ph.height) // 2
 
 # overlay layer (static): brand bars + headline
 ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
 d = ImageDraw.Draw(ov)
+d.rectangle((px - 4, py - 4, px + ph.width + 3, py + ph.height + 3), fill=(255, 255, 255, 230))
+ov.paste(ph, (px, py))
 d.rectangle((0, 0, W, 300), fill=BLUE + (235,))
 d.rectangle((0, 300, W, 312), fill=RED + (255,))
 text_rtl(d, W - 60, 70, "مجله واردات خودرو", font(FONT_B, 72), WHITE)
@@ -91,15 +100,19 @@ ov.save(f"{OUT}/{ID}_ov.png")
 # cover image (also usable as 4:5 / 9:16 thumbnail)
 Image.alpha_composite(bg.convert("RGBA"), ov).convert("RGB").save(f"{OUT}/{ID}.jpg", quality=90)
 
-# 10s video: slow zoom on background, static overlay, silent stereo AAC track
+# 10s video: slow zoom on blurred background, static overlay (photo + text), original music
+import hashlib, glob
+tracks = sorted(glob.glob("music/*.m4a"))
+audio = ["-i", tracks[int(hashlib.md5(ID.encode()).hexdigest(), 16) % len(tracks)]] if tracks else \
+    ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
 subprocess.run([
-    "ffmpeg", "-y", "-loop", "1", "-i", f"{OUT}/{ID}_bg.jpg", "-i", f"{OUT}/{ID}_ov.png",
-    "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+    "ffmpeg", "-y", "-loop", "1", "-i", f"{OUT}/{ID}_bg.jpg", "-i", f"{OUT}/{ID}_ov.png", *audio,
     "-filter_complex",
-    "[0]scale=2160:3840,zoompan=z='min(zoom+0.0007,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=300:s=1080x1920:fps=30[v];[v][1]overlay=0:0,format=yuv420p[out]",
-    "-map", "[out]", "-map", "2:a", "-t", "10", "-r", "30",
+    "[0]scale=2160:3840,zoompan=z='min(zoom+0.0007,1.18)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=300:s=1080x1920:fps=30[v];"
+    "[v][1]overlay=0:0,format=yuv420p[out];[2:a]afade=t=out:st=8.5:d=1.5,aresample=44100[a]",
+    "-map", "[out]", "-map", "[a]", "-t", "10", "-r", "30",
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-profile:v", "high", "-movflags", "+faststart",
-    "-c:a", "aac", "-b:a", "128k", "-shortest", f"{OUT}/{ID}.mp4"], check=True)
+    "-c:a", "aac", "-b:a", "128k", "-ar", "44100", f"{OUT}/{ID}.mp4"], check=True)
 for f in (f"{OUT}/{ID}_bg.jpg", f"{OUT}/{ID}_ov.png"):
     os.remove(f)
 print("done", ID, "raqm" if RAQM else "basic")
