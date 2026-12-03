@@ -24,13 +24,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libraqm0 > /dev/null
-      - run: pip install -q pillow arabic-reshaper python-bidi
+      - run: pip install -q pillow arabic-reshaper python-bidi numpy scipy
       - name: fonts (Vazirmatn, OFL)
         run: |
           mkdir -p fonts
           for w in Black Medium; do
             [ -s fonts/Vazirmatn-$w.ttf ] || curl -sfL -o fonts/Vazirmatn-$w.ttf https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/ttf/Vazirmatn-$w.ttf
           done
+      - run: python gen_music.py
       - run: python render.py
       - name: publish
         run: |
