@@ -1,5 +1,5 @@
 """Chilak Parvaz kinetic-text reel: no photo, voice-over (ElevenLabs with word timing), animated
-Persian text chunks synced to the voice, brand logo on top and a logo reveal at the end.
+Persian text chunks synced to the voice, brand name on top and a brand-name reveal at the end (no logo).
 env: ID, VOICE_TEXT, ELEVEN_KEY, VOICE_ID (optional), VOICE_FILE (local test only)."""
 import os, re, json, math, base64, random, hashlib, glob, subprocess, urllib.request
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, features
@@ -97,10 +97,10 @@ glow = Image.new("L", (W, H), 0)
 ImageDraw.Draw(glow).ellipse((W / 2 - 520, H / 2 - 620, W / 2 + 520, H / 2 + 420), fill=70)
 bg = Image.composite(Image.new("RGB", (W, H), (30, 60, 140)), bg, glow.filter(ImageFilter.GaussianBlur(160)))
 
-logo = Image.open("logo.png").convert("RGBA")
-small = logo.resize((250, int(logo.height * 250 / logo.width)), Image.LANCZOS)
 f_chunk = font("Black", 92)
 f_tag = font("Medium", 40)
+f_brand = font("Black", 84)
+f_big = font("Black", 150)
 f_out = font("Black", 54)
 f_out2 = font("Medium", 40)
 rng = random.Random(int(hashlib.md5(ID.encode()).hexdigest(), 16) % 9999)
@@ -174,8 +174,10 @@ for fi in range(NF):
         y = (py - t * sp) % H
         d.ellipse((px - r, y - r, px + r, y + r), fill=(140, 180, 255, 90))
     if t < outro_t:
-        # top brand
-        img.alpha_composite(small, ((W - small.width) // 2, 90))
+        # top brand (text only, no logo)
+        bt = fa("چیلک پرواز")
+        bw = d.textlength(bt, font=f_brand, **KW)
+        d.text((W / 2 - bw / 2, 120), bt, font=f_brand, fill=WHITE, **KW)
         d.rectangle((W / 2 - 160, 300, W / 2 + 160, 306), fill=RED)
         tag = fa("مجله واردات خودرو")
         tw = d.textlength(tag, font=f_tag, **KW)
@@ -189,15 +191,16 @@ for fi in range(NF):
         # progress bar
         d.rectangle((0, H - 14, W * min(1, t / outro_t), H), fill=RED)
     else:
-        # outro: big logo reveal
+        # outro: big brand-name reveal (no logo)
         p = (t - outro_t) / 0.8
-        s = 0.6 + 0.4 * ease(p)
-        lw = int(720 * s); big = logo.resize((lw, int(logo.height * lw / logo.width)), Image.LANCZOS)
-        big.putalpha(Image.eval(big.getchannel("A"), lambda v, a=ease(p): int(v * a)))
+        e = ease(p)
         halo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(halo).ellipse((W / 2 - 430, 560, W / 2 + 430, 1300), fill=(60, 120, 255, int(70 * ease(p))))
+        ImageDraw.Draw(halo).ellipse((W / 2 - 430, 560, W / 2 + 430, 1300), fill=(60, 120, 255, int(70 * e)))
         img.alpha_composite(halo.filter(ImageFilter.GaussianBlur(90)))
-        img.alpha_composite(big, ((W - big.width) // 2, 930 - big.height // 2))
+        bt = fa("چیلک پرواز")
+        bw = d.textlength(bt, font=f_big, **KW)
+        d.text((W / 2 - bw / 2, 860 + (1 - e) * 40), bt, font=f_big, fill=WHITE + (int(255 * e),), **KW)
+        d.rectangle((W / 2 - 200, 1060, W / 2 + 200, 1068), fill=RED + (int(255 * e),))
         q = ease((t - outro_t - 0.5) / 0.6)
         for i, (txt, f, col) in enumerate((("همیشه چیلک پرواز", f_out, WHITE),
                                             ("واردکننده‌ی خودروهای اروپایی، ژاپنی و چینی", f_out2, (190, 205, 235)))):
