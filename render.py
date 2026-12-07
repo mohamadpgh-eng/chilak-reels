@@ -107,8 +107,10 @@ VOICE_ID = os.environ.get("VOICE_ID", "").strip() or "pqHfZKP75CvOlQylNhV4"  # B
 voice = None
 if os.environ.get("VOICE_FILE"):
     voice = os.environ["VOICE_FILE"]
-elif VOICE_TEXT and os.environ.get("ELEVEN_KEY"):
-    for model in ("eleven_v3", "eleven_multilingual_v2"):
+elif VOICE_TEXT:
+    from free_tts import say
+    if say(VOICE_TEXT, f"{OUT}/{ID}_voice.mp3") is not None: voice = f"{OUT}/{ID}_voice.mp3"
+    for model in (() if voice or not os.environ.get("ELEVEN_KEY") else ("eleven_v3", "eleven_multilingual_v2")):
         try:
             req = urllib.request.Request(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}?output_format=mp3_44100_128",
