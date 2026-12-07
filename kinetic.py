@@ -541,6 +541,7 @@ def make_cover():
     return img.convert("RGB")
 
 
+END_SEC = 2.0   # banner end card
 # ---------- 4) frames -> ffmpeg ----------
 tracks = sorted(glob.glob("music/*.m4a"))
 music = tracks[int(hashlib.md5(ID.encode()).hexdigest(), 16) % len(tracks)] if tracks else None
@@ -548,8 +549,8 @@ cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb2
        "-i", voice]
 if music: cmd += ["-stream_loop", "-1", "-i", music]
 af = ("[1:a]adelay=350|350,volume=1.6[vo];[2:a]volume=0.16[m];[vo][m]amix=inputs=2:duration=longest:normalize=0,"
-      f"atrim=0:{DUR:.2f},afade=t=out:st={DUR - 1.2:.2f}:d=1.2[a]") if music else "[1:a]adelay=350|350[a]"
-cmd += ["-filter_complex", af, "-map", "0:v", "-map", "[a]", "-t", f"{DUR:.2f}",
+      f"atrim=0:{DUR:.2f},afade=t=out:st={DUR - 1.2:.2f}:d=1.2,apad[a]") if music else "[1:a]adelay=350|350,apad[a]"
+cmd += ["-filter_complex", af, "-map", "0:v", "-map", "[a]", "-t", f"{DUR + END_SEC:.2f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-profile:v", "high",
         "-movflags", "+faststart", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", f"{OUT}/{ID}.mp4"]
 ff = subprocess.Popen(cmd, stdin=subprocess.PIPE)
@@ -605,10 +606,14 @@ for fi in range(NF):
     frame = img.convert("RGB")
     if cover is None and t >= 1.2: cover = frame
     ff.stdin.write(frame.tobytes())
-ff.stdin.close(); ff.wait()
 try:
-    make_cover().save(f"{OUT}/{ID}.jpg", quality=90)
+    BANNER = make_cover()
 except Exception as e:
-    print("cover failed", e); (cover or frame).save(f"{OUT}/{ID}.jpg", quality=88)
+    print("cover failed", e); BANNER = None
+if BANNER is not None:                      # end card = banner (like + support); Instagram uses it as the reel cover
+    for _ in range(int(END_SEC * FPS)): ff.stdin.write(BANNER.tobytes())
+    open("/tmp/cover_ms", "w").write(str(int((DUR + END_SEC / 2) * 1000)))
+ff.stdin.close(); ff.wait()
+(BANNER or cover or frame).save(f"{OUT}/{ID}.jpg", quality=90)
 if voice.startswith(OUT) and os.path.exists(voice): os.remove(voice)
 print("done", ID, f"{DUR:.1f}s", "raqm" if RAQM else "basic", "timing" if starts else "proportional")
