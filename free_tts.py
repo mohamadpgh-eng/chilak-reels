@@ -6,12 +6,15 @@ EDGE_VOICE = os.environ.get("EDGE_VOICE", "").strip() or "fa-IR-FaridNeural"
 EDGE_RATE = os.environ.get("EDGE_RATE", "").strip() or "+5%"
 GEMINI_VOICE = os.environ.get("GEMINI_VOICE", "").strip() or "Charon"
 GEMINI_STYLE = ("Read this aloud in fluent native Persian (Farsi) with a natural Tehrani accent, "
-                "like an energetic, warm Iranian car-news presenter. Read only the text:\n")
+                "like an energetic, warm Iranian car-news presenter. The brand name «چیلَک» is pronounced "
+                "Chi-LAK (rhymes with 'falak'), never 'Chilek'. Read only the text:\n")
+FIX = {"چیلک": "چیلَک"}  # pronunciation hints for TTS only (on-screen text unchanged)
 
 
 def gemini(text, path):
     key = os.environ.get("GEMINI_KEY", "").strip()
     if not key: return False
+    for a, b in FIX.items(): text = text.replace(a, b)
     body = json.dumps({
         "contents": [{"parts": [{"text": GEMINI_STYLE + text}]}],
         "generationConfig": {"responseModalities": ["AUDIO"],
