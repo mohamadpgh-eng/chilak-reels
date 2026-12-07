@@ -148,9 +148,128 @@ def wrap(text, f, maxw, d=MD):
     return lines
 
 
-# ---- comic photo panel (news photo, if any) ----
+# ---- photo panel (news photo, if any): a random art style per video ----
+import numpy as np
+from PIL import ImageChops
 panel = None
 PHOTO = os.environ.get("PHOTO", "").strip()
+STYLES = ["comic", "anime", "cinematic", "fantasy", "neon", "sketch", "retro", "popart", "painting"]
+STYLE = os.environ.get("PHOTO_STYLE", "").strip() or random.Random(ID + "style").choice(STYLES)
+PW, PH = 900, 600
+
+
+def edges(src, thr, thick=0):
+    e = src.convert("L").filter(ImageFilter.SMOOTH).filter(ImageFilter.FIND_EDGES).point(lambda v: 0 if v > thr else 255)
+    return e.filter(ImageFilter.MinFilter(thick)) if thick else e
+
+
+def grade(im, lo, hi, k=0.45):
+    return Image.blend(im, ImageOps.colorize(im.convert("L"), lo, hi), k)
+
+
+def vignette(size, strength):
+    m = Image.new("L", size, 0)
+    ImageDraw.Draw(m).ellipse((-size[0] * 0.15, -size[1] * 0.2, size[0] * 1.15, size[1] * 1.2), fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(min(size) // 5))
+    return Image.eval(m, lambda v: int(255 - (255 - v) * strength))
+
+
+def halftone(size, step, r, col):
+    ht = Image.new("RGBA", size, (0, 0, 0, 0))
+    hd = ImageDraw.Draw(ht)
+    for yy in range(0, size[1], step):
+        for xx in range((yy // step % 2) * step // 2, size[0], step):
+            hd.ellipse((xx - r, yy - r, xx + r, yy + r), fill=col)
+    return ht
+
+
+def to_comic(src):
+    col = ImageOps.posterize(ImageEnhance.Color(ImageEnhance.Contrast(src).enhance(1.35)).enhance(1.5), 3)
+    out = Image.composite(col, Image.new("RGB", col.size, INK), edges(src, 38, 3))
+    return Image.alpha_composite(out.convert("RGBA"), halftone(col.size, 12, 2, (0, 0, 0, 40)))
+
+
+def to_anime(src):
+    s = src.filter(ImageFilter.MedianFilter(7)).filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.SMOOTH_MORE)
+    s = ImageEnhance.Brightness(ImageEnhance.Color(s).enhance(1.7)).enhance(1.08)
+    flat = s.quantize(colors=14, method=Image.Quantize.MEDIANCUT).convert("RGB").filter(ImageFilter.ModeFilter(5))
+    out = Image.composite(flat, Image.new("RGB", flat.size, (40, 30, 70)), edges(src, 46))
+    out = Image.blend(out, ImageEnhance.Brightness(out.filter(ImageFilter.GaussianBlur(14))).enhance(1.25), 0.22)
+    return grade(out, (90, 120, 200), (255, 240, 250), 0.12).convert("RGBA")
+
+
+def to_cinematic(src):
+    s = ImageEnhance.Contrast(ImageEnhance.Color(src).enhance(1.15)).enhance(1.25)
+    s = grade(s, (10, 40, 55), (255, 190, 120))
+    return Image.composite(s, Image.new("RGB", s.size, (0, 0, 0)), vignette(s.size, 0.75)).convert("RGBA")
+
+
+def to_fantasy(src):
+    s = grade(ImageEnhance.Color(src).enhance(1.4), (40, 10, 90), (255, 215, 150))
+    s = Image.blend(s, ImageEnhance.Brightness(s.filter(ImageFilter.GaussianBlur(18))).enhance(1.4), 0.35)
+    return Image.composite(s, Image.new("RGB", s.size, (30, 0, 60)), vignette(s.size, 0.55)).convert("RGBA")
+
+
+def to_neon(src):
+    """cyberpunk night: dark purple base + glowing magenta/cyan outlines."""
+    base = grade(ImageEnhance.Brightness(src).enhance(0.45), (5, 0, 25), (90, 60, 150), 0.7)
+    e = ImageOps.invert(edges(src, 40)).filter(ImageFilter.MaxFilter(3))
+    w, h = e.size
+    ramp = Image.linear_gradient("L").rotate(90).resize((w, h))
+    neon = Image.merge("RGB", (Image.eval(ramp, lambda v: 255 - v // 3), Image.eval(ramp, lambda v: v), Image.new("L", (w, h), 255)))
+    lines = Image.composite(neon, Image.new("RGB", (w, h)), e)
+    glow = ImageEnhance.Brightness(lines.filter(ImageFilter.GaussianBlur(9))).enhance(2.2)
+    return ImageChops.screen(ImageChops.screen(base, glow), lines).convert("RGBA")
+
+
+def to_sketch(src):
+    """pencil drawing on warm paper (colour dodge)."""
+    g = np.asarray(src.convert("L"), dtype=np.float32)
+    b = np.asarray(ImageOps.invert(src.convert("L")).filter(ImageFilter.GaussianBlur(14)), dtype=np.float32)
+    sk = np.clip(g * 255.0 / np.maximum(1.0, 255.0 - b), 0, 255).astype(np.uint8)
+    sk = ImageEnhance.Contrast(Image.fromarray(sk)).enhance(1.6)
+    paper = Image.new("RGB", sk.size, (246, 238, 222))
+    out = ImageChops.multiply(paper, sk.convert("RGB"))
+    tint = Image.blend(out, ImageEnhance.Color(src).enhance(0.6), 0.12)
+    return tint.convert("RGBA")
+
+
+def to_retro(src):
+    """faded 70s photo: warm, lifted blacks, low contrast, grain."""
+    s = ImageEnhance.Contrast(src).enhance(0.8)
+    s = grade(s, (70, 40, 30), (255, 236, 196), 0.55)
+    s = Image.eval(s, lambda v: int(28 + v * 0.86))
+    n = Image.effect_noise(s.size, 30).convert("RGB")
+    s = Image.blend(s, ImageChops.overlay(s, n), 0.25)
+    return Image.composite(s, Image.new("RGB", s.size, (60, 35, 20)), vignette(s.size, 0.45)).convert("RGBA")
+
+
+def to_popart(src):
+    """Warhol-style: 4 bold flat colours + big halftone dots."""
+    g = ImageEnhance.Contrast(src.convert("L")).enhance(1.5)
+    pal = [(25, 20, 70), (230, 30, 90), (255, 210, 0), (60, 200, 230)]
+    lut = [pal[min(3, v // 64)] for v in range(256)]
+    out = Image.merge("RGB", [g.point([c[i] for c in lut]) for i in range(3)])
+    out = Image.composite(out, Image.new("RGB", out.size, INK), edges(src, 44, 3))
+    return Image.alpha_composite(out.convert("RGBA"), halftone(out.size, 18, 4, (0, 0, 0, 55)))
+
+
+def to_painting(src):
+    """oil painting: brush-like colour patches, rich colours, canvas texture."""
+    s = src.filter(ImageFilter.ModeFilter(9)).filter(ImageFilter.MedianFilter(5))
+    s = ImageEnhance.Color(s.filter(ImageFilter.EDGE_ENHANCE_MORE)).enhance(1.35)
+    tex = Image.effect_noise(s.size, 25).filter(ImageFilter.EMBOSS).convert("RGB")
+    return Image.blend(s, ImageChops.overlay(s, tex), 0.35).convert("RGBA")
+
+
+GRAIN = []
+if STYLE in ("cinematic", "retro"):
+    for k in range(4):
+        n = Image.effect_noise((PW // 2, PH // 2), 40).resize((PW, PH))
+        GRAIN.append(Image.merge("RGBA", (n, n, n, Image.new("L", (PW, PH), 24))))
+FLOAT = [(rng.uniform(0, PW + 40), rng.uniform(0, PH + 40), rng.uniform(8, 26), rng.uniform(8, 30), rng.uniform(0, 6.3),
+          rng.choice([(255, 220, 140), (255, 150, 220), (170, 200, 255)])) for _ in range(18)]
+
 if PHOTO.startswith("http") or os.path.isfile(PHOTO):
     try:
         if os.path.isfile(PHOTO):
@@ -159,29 +278,102 @@ if PHOTO.startswith("http") or os.path.isfile(PHOTO):
             req = urllib.request.Request(PHOTO, headers={"User-Agent": "Mozilla/5.0"})
             open(f"{OUT}/{ID}_src", "wb").write(urllib.request.urlopen(req, timeout=60).read())
             src = Image.open(f"{OUT}/{ID}_src").convert("RGB"); os.remove(f"{OUT}/{ID}_src")
-        PW, PH = 900, 600
         src = ImageOps.fit(src, (int(PW * 1.12), int(PH * 1.12)), Image.LANCZOS)
-        col = ImageOps.posterize(ImageEnhance.Color(ImageEnhance.Contrast(src).enhance(1.35)).enhance(1.5), 3)
-        edge = src.convert("L").filter(ImageFilter.FIND_EDGES).point(lambda v: 0 if v > 38 else 255)
-        edge = edge.filter(ImageFilter.MinFilter(3))
-        comic = Image.composite(col, Image.new("RGB", col.size, INK), edge)
-        ht = Image.new("RGBA", col.size, (0, 0, 0, 0))
-        hd = ImageDraw.Draw(ht)
-        for yy in range(0, col.size[1], 12):
-            for xx in range((yy // 12 % 2) * 6, col.size[0], 12):
-                hd.ellipse((xx - 2, yy - 2, xx + 2, yy + 2), fill=(0, 0, 0, 40))
-        panel = Image.alpha_composite(comic.convert("RGBA"), ht)
+        panel = globals().get("to_" + STYLE, to_comic)(src)
+        print("photo style:", STYLE)
     except Exception as e:
-        print("photo failed", e)
+        print("photo failed", STYLE, e)
+        try: panel = to_comic(src); STYLE = "comic"
+        except Exception: panel = None
+
+
+def sparkle(d, x, y, r, a, col=(255, 255, 255)):
+    pts = []
+    for k in range(8):
+        rr = r if k % 2 == 0 else r * 0.28
+        ang = math.pi / 4 * k
+        pts.append((x + rr * math.cos(ang), y + rr * math.sin(ang)))
+    d.polygon(pts, fill=col + (int(255 * a),))
+
+
+def rounded(im, rad):
+    m = Image.new("L", im.size, 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, im.width - 1, im.height - 1), rad, fill=255)
+    return m
 
 
 def panel_frame(t):
-    """Ken-Burns crop of the comic photo inside a thick black/white comic frame, slightly tilted."""
-    PW, PH = 900, 600
+    """Ken-Burns crop of the stylised photo inside a frame that matches the style."""
     z = 1.12 - 0.12 * min(1, t / max(1, DUR))
     cw, ch = int(PW * z), int(PH * z)
     ox = (panel.width - cw) // 2; oy = (panel.height - ch) // 2
     im = panel.crop((ox, oy, ox + cw, oy + ch)).resize((PW, PH), Image.BILINEAR)
+    if GRAIN: im.alpha_composite(GRAIN[int(t * 12) % len(GRAIN)])
+    fr = Image.new("RGBA", (PW + 40, PH + 40), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(fr)
+    if STYLE == "anime":
+        fd.rounded_rectangle((0, 0, PW + 39, PH + 39), 40, fill=PAPER + (255,), outline=(255, 120, 170, 255), width=6)
+        fr.paste(im, (20, 20), rounded(im, 28))
+        ov = Image.new("RGBA", fr.size, (0, 0, 0, 0)); od = ImageDraw.Draw(ov)
+        for (sx, sy, sr, _, ph, _) in FLOAT[:9]:
+            a = max(0.0, math.sin(t * 3 + ph))
+            if a > 0.05: sparkle(od, sx, sy, sr * (0.6 + 0.4 * a), a)
+        fr.alpha_composite(ov)
+        return fr
+    if STYLE == "cinematic":
+        fr.paste(im, (20, 20))
+        fd.rectangle((20, 20, PW + 19, 20 + 64), fill=(0, 0, 0, 255))
+        fd.rectangle((20, PH + 20 - 64, PW + 19, PH + 19), fill=(0, 0, 0, 255))
+        fd.rectangle((18, 18, PW + 21, PH + 21), outline=(255, 190, 120, 255), width=3)
+        return fr
+    if STYLE == "fantasy":
+        fd.rounded_rectangle((0, 0, PW + 39, PH + 39), 44, fill=(255, 215, 150, 255))
+        fd.rounded_rectangle((8, 8, PW + 31, PH + 31), 38, fill=(120, 60, 170, 255))
+        fr.paste(im, (20, 20), rounded(im, 30))
+        ov = Image.new("RGBA", fr.size, (0, 0, 0, 0)); od = ImageDraw.Draw(ov)
+        for (bx, by, br, sp, ph, col) in FLOAT:
+            y = (by - t * sp) % (PH + 40)
+            a = 0.45 + 0.4 * math.sin(t * 2 + ph)
+            od.ellipse((bx - br, y - br, bx + br, y + br), fill=col + (int(130 * a),))
+            if br > 18: sparkle(od, bx, y, br * 1.1, min(1, a + 0.3), (255, 255, 255))
+        fr.alpha_composite(ov.filter(ImageFilter.GaussianBlur(1.5)))
+        return fr
+    if STYLE == "neon":
+        fr = Image.new("RGBA", (PW + 80, PH + 80), (0, 0, 0, 0))
+        g = Image.new("RGBA", fr.size, (0, 0, 0, 0))
+        ImageDraw.Draw(g).rounded_rectangle((30, 30, PW + 49, PH + 49), 26, outline=(255, 40, 200, 255), width=10)
+        a = 0.6 + 0.4 * math.sin(t * 6)
+        gb = g.filter(ImageFilter.GaussianBlur(14)); gb.putalpha(Image.eval(gb.getchannel("A"), lambda v: int(min(255, v * 2 * a))))
+        fr.alpha_composite(gb)
+        fr.paste(im, (40, 40), rounded(im, 20))
+        ImageDraw.Draw(fr).rounded_rectangle((34, 34, PW + 45, PH + 45), 24, outline=(80, 240, 255, 255), width=4)
+        return fr
+    if STYLE == "sketch":
+        fd.rectangle((0, 0, PW + 39, PH + 39), fill=(250, 246, 236, 255), outline=(120, 110, 100, 255), width=2)
+        fr.paste(im, (20, 20))
+        for (x0, y0, ang) in ((-10, -6, 35), (PW - 50, -6, -35)):
+            tape = Image.new("RGBA", (110, 34), (240, 225, 170, 190)).rotate(ang, expand=True)
+            fr.alpha_composite(tape, (max(0, x0), max(0, y0)))
+        return fr.rotate(1.5, expand=True, resample=Image.BICUBIC)
+    if STYLE == "retro":
+        fr = Image.new("RGBA", (PW + 60, PH + 150), (0, 0, 0, 0))
+        ImageDraw.Draw(fr).rectangle((0, 0, PW + 59, PH + 149), fill=(244, 236, 214, 255), outline=(180, 165, 140, 255), width=2)
+        fr.paste(im, (30, 30))
+        return fr.rotate(3, expand=True, resample=Image.BICUBIC)
+    if STYLE == "popart":
+        fd.rectangle((14, 14, PW + 39, PH + 39), fill=INK + (255,))
+        fd.rectangle((0, 0, PW + 25, PH + 25), fill=(255, 210, 0, 255), outline=INK + (255,), width=7)
+        fr.paste(im, (13, 13))
+        return fr
+    if STYLE == "painting":
+        fr = Image.new("RGBA", (PW + 80, PH + 80), (0, 0, 0, 0))
+        fdd = ImageDraw.Draw(fr)
+        for k in range(40):
+            c = int(150 + 80 * math.sin(k / 6))
+            fdd.rectangle((k, k, PW + 79 - k, PH + 79 - k), outline=(c, int(c * 0.78), int(c * 0.35), 255))
+        fr.paste(im, (40, 40))
+        return fr
+    # comic (default)
     fr = Image.new("RGBA", (PW + 40, PH + 40), PAPER + (255,))
     ImageDraw.Draw(fr).rectangle((0, 0, PW + 39, PH + 39), outline=INK, width=8)
     fr.paste(im, (20, 20))
