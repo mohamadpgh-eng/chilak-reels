@@ -76,5 +76,5 @@ jobs:
           BUNDLE_TEAM: f155d61b-c4fa-4284-b141-7cfddf26e6d8
           UPLOADPOST_KEY: ${{ secrets.UPLOADPOST_KEY }}
           UPLOADPOST_USER: ${{ vars.UPLOADPOST_USER }}
-          STORY_HOURS: ${{ vars.STORY_HOURS }}
+          STORY_HOURS: "12,13,14"   # Tehran hours for the daily story
         run: URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/r/$ID.mp4" python story.py
