@@ -152,6 +152,7 @@ def wrap(text, f, maxw, d=MD):
 import numpy as np
 from PIL import ImageChops
 panel = None
+RAW_PHOTO = None
 PHOTO = os.environ.get("PHOTO", "").strip()
 STYLES = ["comic", "anime", "cinematic", "fantasy", "sketch", "retro", "popart", "painting"]  # neon removed
 STYLE = os.environ.get("PHOTO_STYLE", "").strip() or random.Random(ID + "style").choice(STYLES)
@@ -279,6 +280,7 @@ if PHOTO.startswith("http") or os.path.isfile(PHOTO):
             open(f"{OUT}/{ID}_src", "wb").write(urllib.request.urlopen(req, timeout=60).read())
             src = Image.open(f"{OUT}/{ID}_src").convert("RGB"); os.remove(f"{OUT}/{ID}_src")
         src = ImageOps.fit(src, (int(PW * 1.12), int(PH * 1.12)), Image.LANCZOS)
+        RAW_PHOTO = ImageOps.fit(src, (PW, PH), Image.LANCZOS).convert("RGBA")
         panel = globals().get("to_" + STYLE, to_comic)(src)
         print("photo style:", STYLE)
     except Exception as e:
@@ -478,6 +480,67 @@ def draw_chunk(img, i, text, p, cx, cy):
         place(img, cc, cx, cy)
 
 
+def make_cover():
+    """branded reel banner: style photo + big headline + logo (key content kept in the centre for the grid crop)."""
+    img = bg.copy()
+    img.alpha_composite(rays.resize((2200, 2200), Image.BILINEAR), ((W - 2200) // 2, (H - 2200) // 2 - 150))
+    d = ImageDraw.Draw(img)
+    img.alpha_composite(small, ((W - small.width) // 2, 60))
+    tag = fa("مجله واردات خودرو")
+    tw = d.textlength(tag, font=f_tag, **KW)
+    d.rectangle((W / 2 - tw / 2 - 26 + 8, 276, W / 2 + tw / 2 + 34, 344), fill=INK)
+    d.rectangle((W / 2 - tw / 2 - 26, 268, W / 2 + tw / 2 + 26, 336), fill=GOLD, outline=INK, width=5)
+    d.text((W / 2 - tw / 2, 274), tag, font=f_tag, fill=INK, **KW)
+    if RAW_PHOTO is not None:                       # real photo, no art filter
+        fr = Image.new("RGBA", (PW + 40, PH + 40), (0, 0, 0, 0))
+        ImageDraw.Draw(fr).rounded_rectangle((0, 0, PW + 39, PH + 39), 34, fill=PAPER + (255,), outline=INK + (255,), width=6)
+        fr.paste(RAW_PHOTO, (20, 20), rounded(RAW_PHOTO, 24))
+        sh = Image.new("RGBA", fr.size, INK + (255,)); sh.putalpha(fr.getchannel("A"))
+        place(img, sh, W / 2 + 14, 754); place(img, fr, W / 2, 740)
+    title = re.sub(r"<[^>]+>", "", os.environ.get("TITLE", "")).strip()
+    title = re.sub(r"[^\w\s\u0600-\u06FF\u200c،؛:!؟?.\-]", "", title).strip() or re.split(r"[.!؟]", TEXT)[0]
+    f_big = font("Black", 84)
+    lines = wrap(title, f_big, 880)[:3]
+    lh = 120
+    bh = len(lines) * lh + 70
+    y0 = 1150 if panel is not None else 820
+    d.rectangle((60 + 14, y0 + 14, W - 60 + 14, y0 + bh + 14), fill=INK)
+    d.rectangle((60, y0, W - 60, y0 + bh), fill=GOLD, outline=INK, width=8)
+    for i, ln in enumerate(lines):
+        s = fa(ln); tw = d.textlength(s, font=f_big, **KW)
+        d.text((W / 2 - tw / 2, y0 + 22 + i * lh), s, font=f_big, fill=INK, **KW)
+    # call to action: like + support, with a heart and an arrow pointing to the like button (bottom-right)
+    f_cta = font("Black", 46)
+    l1, l2 = fa("این پست رو لایک کنید"), fa("و از ما حمایت کنید")
+    w1, w2 = d.textlength(l1, font=f_cta, **KW), d.textlength(l2, font=f_cta, **KW)
+    bw2 = max(w1, w2) + 150
+    ly = y0 + bh + 46
+    bx0, bx1 = W / 2 - bw2 / 2, W / 2 + bw2 / 2
+    d.rounded_rectangle((bx0 + 10, ly + 10, bx1 + 10, ly + 170), 40, fill=INK)
+    d.rounded_rectangle((bx0, ly, bx1, ly + 160), 40, fill=RED, outline=INK, width=6)
+    d.text((W / 2 - w1 / 2 + 30, ly + 16), l1, font=f_cta, fill=WHITE, **KW)
+    d.text((W / 2 - w2 / 2 + 30, ly + 84), l2, font=f_cta, fill=WHITE, **KW)
+    hx, hy, r = bx0 + 62, ly + 80, 22                       # heart
+    d.ellipse((hx - 2 * r, hy - r - 10, hx, hy + r - 10), fill=WHITE)
+    d.ellipse((hx - 4, hy - r - 10, hx + 2 * r - 4, hy + r - 10), fill=WHITE)
+    d.polygon([(hx - 2 * r + 2, hy + 2), (hx + 2 * r - 6, hy + 2), (hx - 2, hy + 2 * r + 12)], fill=WHITE)
+    # arrow from the box towards the like button
+    ax0, ay0, ax1, ay1 = bx1 - 40, ly + 175, W - 110, H - 230
+    d.line((ax0, ay0, ax1, ay1), fill=GOLD, width=22)
+    ang = math.atan2(ay1 - ay0, ax1 - ax0)
+    tip = [(ax1 + 34 * math.cos(ang), ay1 + 34 * math.sin(ang)),
+           (ax1 + 46 * math.cos(ang + 2.5), ay1 + 46 * math.sin(ang + 2.5)),
+           (ax1 + 46 * math.cos(ang - 2.5), ay1 + 46 * math.sin(ang - 2.5))]
+    d.polygon(tip, fill=GOLD, outline=INK)
+    hx, hy, r = W - 110, H - 160, 30                         # small heart at the arrow tip
+    d.ellipse((hx - 2 * r, hy - r - 12, hx, hy + r - 12), fill=RED, outline=WHITE)
+    d.ellipse((hx - 4, hy - r - 12, hx + 2 * r - 4, hy + r - 12), fill=RED, outline=WHITE)
+    d.polygon([(hx - 2 * r + 2, hy), (hx + 2 * r - 6, hy), (hx - 2, hy + 2 * r + 10)], fill=RED)
+    s = fa("چیلک پرواز"); tw = d.textlength(s, font=f_out2, **KW)
+    d.text((W / 2 - tw / 2, H - 120), s, font=f_out2, fill=WHITE, **KW)
+    return img.convert("RGB")
+
+
 # ---------- 4) frames -> ffmpeg ----------
 tracks = sorted(glob.glob("music/*.m4a"))
 music = tracks[int(hashlib.md5(ID.encode()).hexdigest(), 16) % len(tracks)] if tracks else None
@@ -543,6 +606,9 @@ for fi in range(NF):
     if cover is None and t >= 1.2: cover = frame
     ff.stdin.write(frame.tobytes())
 ff.stdin.close(); ff.wait()
-(cover or frame).save(f"{OUT}/{ID}.jpg", quality=88)
+try:
+    make_cover().save(f"{OUT}/{ID}.jpg", quality=90)
+except Exception as e:
+    print("cover failed", e); (cover or frame).save(f"{OUT}/{ID}.jpg", quality=88)
 if voice.startswith(OUT) and os.path.exists(voice): os.remove(voice)
 print("done", ID, f"{DUR:.1f}s", "raqm" if RAQM else "basic", "timing" if starts else "proportional")
