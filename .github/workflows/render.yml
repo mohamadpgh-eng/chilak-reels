@@ -24,6 +24,7 @@ jobs:
       REEL_HOOK: ${{ secrets.MAKE_REEL_HOOK }}
       VOICE_TEXT: ${{ github.event.client_payload.voice || inputs.voice }}
       ELEVEN_KEY: ${{ secrets.ELEVEN_KEY }}
+      GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
       VOICE_ID: ${{ vars.VOICE_ID }}
     steps:
       - uses: actions/checkout@v4
