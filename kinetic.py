@@ -34,7 +34,10 @@ starts = None
 if os.environ.get("VOICE_FILE"):
     voice = os.environ["VOICE_FILE"]
 else:
-    for model in ("eleven_v3", "eleven_multilingual_v2"):
+    from free_tts import say, char_starts
+    ew = say(TEXT, voice)
+    if ew is not None: starts = char_starts(TEXT, ew)
+    for model in (() if ew is not None or not os.environ.get("ELEVEN_KEY") else ("eleven_v3", "eleven_multilingual_v2")):
         try:
             req = urllib.request.Request(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}/with-timestamps?output_format=mp3_44100_128",
