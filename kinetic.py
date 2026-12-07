@@ -153,7 +153,7 @@ import numpy as np
 from PIL import ImageChops
 panel = None
 PHOTO = os.environ.get("PHOTO", "").strip()
-STYLES = ["comic", "anime", "cinematic", "fantasy", "neon", "sketch", "retro", "popart", "painting"]
+STYLES = ["comic", "anime", "cinematic", "fantasy", "sketch", "retro", "popart", "painting"]  # neon removed
 STYLE = os.environ.get("PHOTO_STYLE", "").strip() or random.Random(ID + "style").choice(STYLES)
 PW, PH = 900, 600
 
