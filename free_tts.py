@@ -20,12 +20,13 @@ def gemini(text, path):
         "generationConfig": {"responseModalities": ["AUDIO"],
                              "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": GEMINI_VOICE}}}},
     }).encode()
-    for model in ("gemini-2.5-flash-preview-tts", "gemini-2.5-flash-tts", "gemini-2.5-pro-preview-tts"):
+    import time
+    for model in [m for _ in range(4) for m in ("gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts")]:
         try:
             req = urllib.request.Request(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 data=body, headers={"x-goog-api-key": key, "Content-Type": "application/json"})
-            r = json.loads(urllib.request.urlopen(req, timeout=180).read())
+            r = json.loads(urllib.request.urlopen(req, timeout=300).read())
             pcm = base64.b64decode(r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
             open(path + ".pcm", "wb").write(pcm)
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1",
@@ -33,7 +34,7 @@ def gemini(text, path):
             os.remove(path + ".pcm")
             print("voice ok: gemini", model, GEMINI_VOICE); return True
         except Exception as e:
-            print("gemini voice failed", model, e)
+            print("gemini voice failed", model, e); time.sleep(20)
     return False
 
 
