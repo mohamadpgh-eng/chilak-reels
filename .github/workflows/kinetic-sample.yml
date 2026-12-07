@@ -4,15 +4,17 @@ on:
     inputs:
       id: {default: "kin1"}
       voice: {default: ""}
+      photo: {default: "https://upload.wikimedia.org/wikipedia/commons/a/a4/2019_Toyota_Corolla_Icon_Tech_VVT-i_Hybrid_1.8.jpg"}
 permissions:
   contents: write
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       ID: ${{ inputs.id }}
       VOICE_TEXT: ${{ inputs.voice }}
+      PHOTO: ${{ inputs.photo }}
       ELEVEN_KEY: ${{ secrets.ELEVEN_KEY }}
       GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
       VOICE_ID: ${{ vars.VOICE_ID }}
