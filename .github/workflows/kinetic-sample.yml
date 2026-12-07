@@ -37,4 +37,4 @@ jobs:
       - run: python kinetic.py
       - run: |
           git config user.name chilak-bot && git config user.email bot@chilakparvaz.co.ir
-          git add -A docs && git commit -qm "kinetic $ID" && git push -q
+          git add -A docs && git commit -qm "kinetic $ID" && for i in 1 2 3 4 5; do git pull --rebase -q && git push -q && break; sleep 7; done
