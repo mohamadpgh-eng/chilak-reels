@@ -68,3 +68,12 @@ jobs:
             python -c "import json,os;print(json.dumps({'video_url':os.environ['URL'],'cover_url':os.environ['URL'][:-4]+'.jpg','caption':os.environ['CAPTION'],'cover_ms':int(open('/tmp/cover_ms').read()) if os.path.exists('/tmp/cover_ms') else 0}))" > p.json
             curl -s -X POST -H 'Content-Type: application/json' --data @p.json "$REEL_HOOK"
           fi
+      - name: story (about once a day, free tiers)
+        if: github.event_name == 'repository_dispatch'
+        continue-on-error: true
+        env:
+          BUNDLE_KEY: ${{ secrets.BUNDLE_KEY }}
+          BUNDLE_TEAM: f155d61b-c4fa-4284-b141-7cfddf26e6d8
+          UPLOADPOST_KEY: ${{ secrets.UPLOADPOST_KEY }}
+          UPLOADPOST_USER: ${{ vars.UPLOADPOST_USER }}
+        run: URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/r/$ID.mp4" python story.py
