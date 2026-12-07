@@ -65,6 +65,6 @@ jobs:
           done
           echo "video: $URL"
           if [ -n "$REEL_HOOK" ] && [ "$GITHUB_EVENT_NAME" = "repository_dispatch" ]; then
-            python -c "import json,os;print(json.dumps({'video_url':os.environ['URL'],'cover_url':os.environ['URL'][:-4]+'.jpg','caption':os.environ['CAPTION']}))" > p.json
+            python -c "import json,os;print(json.dumps({'video_url':os.environ['URL'],'cover_url':os.environ['URL'][:-4]+'.jpg','caption':os.environ['CAPTION'],'cover_ms':int(open('/tmp/cover_ms').read()) if os.path.exists('/tmp/cover_ms') else 0}))" > p.json
             curl -s -X POST -H 'Content-Type: application/json' --data @p.json "$REEL_HOOK"
           fi
