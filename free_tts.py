@@ -1,12 +1,40 @@
-"""Free Persian TTS (Microsoft Edge neural voices, no key).
-say(text, mp3_path) -> list of (start_seconds, word) or None on failure."""
-import asyncio, os
+"""Free Persian TTS. Order: Google Gemini TTS (GEMINI_KEY, free tier) -> Microsoft Edge voices (no key).
+say(text, mp3_path) -> list of (start_seconds, word) ([] = no timing) or None on failure."""
+import asyncio, base64, json, os, subprocess, urllib.request
 
 EDGE_VOICE = os.environ.get("EDGE_VOICE", "").strip() or "fa-IR-FaridNeural"
 EDGE_RATE = os.environ.get("EDGE_RATE", "").strip() or "+5%"
+GEMINI_VOICE = os.environ.get("GEMINI_VOICE", "").strip() or "Charon"
+GEMINI_STYLE = ("Read this aloud in fluent native Persian (Farsi) with a natural Tehrani accent, "
+                "like an energetic, warm Iranian car-news presenter. Read only the text:\n")
 
 
-async def _run(text, path):
+def gemini(text, path):
+    key = os.environ.get("GEMINI_KEY", "").strip()
+    if not key: return False
+    body = json.dumps({
+        "contents": [{"parts": [{"text": GEMINI_STYLE + text}]}],
+        "generationConfig": {"responseModalities": ["AUDIO"],
+                             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": GEMINI_VOICE}}}},
+    }).encode()
+    for model in ("gemini-2.5-flash-preview-tts", "gemini-2.5-flash-tts", "gemini-2.5-pro-preview-tts"):
+        try:
+            req = urllib.request.Request(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                data=body, headers={"x-goog-api-key": key, "Content-Type": "application/json"})
+            r = json.loads(urllib.request.urlopen(req, timeout=180).read())
+            pcm = base64.b64decode(r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"])
+            open(path + ".pcm", "wb").write(pcm)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1",
+                            "-i", path + ".pcm", "-b:a", "128k", path], check=True)
+            os.remove(path + ".pcm")
+            print("voice ok: gemini", model, GEMINI_VOICE); return True
+        except Exception as e:
+            print("gemini voice failed", model, e)
+    return False
+
+
+async def _edge(text, path):
     import edge_tts
     try:
         com = edge_tts.Communicate(text, EDGE_VOICE, rate=EDGE_RATE, boundary="WordBoundary")
@@ -23,9 +51,10 @@ async def _run(text, path):
 
 
 def say(text, path):
+    if gemini(text, path): return []
     for _ in range(3):
         try:
-            w = asyncio.run(_run(text, path))
+            w = asyncio.run(_edge(text, path))
             if os.path.getsize(path) > 1000:
                 print("voice ok: edge", EDGE_VOICE, len(w), "words")
                 return w
