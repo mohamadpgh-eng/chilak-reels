@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: tools (pip only, no slow apt)
         run: |
-          pip install -q pillow arabic-reshaper python-bidi numpy scipy imageio-ffmpeg
+          pip install -q pillow arabic-reshaper python-bidi numpy scipy imageio-ffmpeg edge-tts
           if ! command -v ffmpeg >/dev/null; then
             mkdir -p "$HOME/bin" && ln -sf "$(python -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')" "$HOME/bin/ffmpeg"
             echo "$HOME/bin" >> "$GITHUB_PATH"
