@@ -42,7 +42,15 @@ jobs:
             [ -s fonts/Vazirmatn-$w.ttf ] || curl -sfL -o fonts/Vazirmatn-$w.ttf https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/ttf/Vazirmatn-$w.ttf
           done
       - run: python gen_music.py
-      - run: python render.py
+      - name: render (kinetic text reel; photo reel if no voice text or kinetic fails)
+        run: |
+          if [ -n "$VOICE_TEXT" ] && [ "${REEL_STYLE:-kinetic}" = "kinetic" ]; then
+            python kinetic.py || python render.py
+          else
+            python render.py
+          fi
+        env:
+          REEL_STYLE: ${{ vars.REEL_STYLE }}
       - name: publish
         run: |
           # keep only the last 40 reels to stay small
