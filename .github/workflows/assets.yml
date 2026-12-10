@@ -1,0 +1,18 @@
+name: assets
+on:
+  workflow_dispatch:
+    inputs:
+      urls: {description: "character pose image URLs separated by |", default: ""}
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q pillow rembg onnxruntime
+      - run: rm -f assets/char/*.png && python fetch_assets.py
+        env: {URLS: "${{ inputs.urls }}"}
+      - run: |
+          git config user.name chilak-bot && git config user.email bot@chilakparvaz.co.ir
+          git add -A assets && git commit -qm "character assets" && git push -q
