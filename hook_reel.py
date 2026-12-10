@@ -11,6 +11,18 @@ ID = os.environ["ID"]
 TEXT = re.sub(r"\s+", " ", os.environ.get("VOICE_TEXT", "")).strip()
 HOOK = os.environ.get("HOOK", "").strip() or re.split(r"(?<=[؟?!])\s", TEXT)[0]
 QUERY = os.environ.get("QUERY", "").strip()
+if not QUERY and os.environ.get("STYLE", "").strip() == "toy" and os.environ.get("GEMINI_KEY"):
+    try:  # English make/model for the image prompt, from the Persian title/narration
+        _q = ("From this Persian car news/story, return ONLY the main car's English make, model and generation/year "
+              "(e.g. 'Toyota Corolla Cross 2026'). If no specific car, return a fitting generic car type.\n\n"
+              + os.environ.get("TITLE", "") + "\n" + os.environ.get("VOICE_TEXT", ""))
+        _r = urllib.request.Request(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + os.environ["GEMINI_KEY"],
+            data=json.dumps({"contents": [{"parts": [{"text": _q}]}]}).encode(), headers={"Content-Type": "application/json"})
+        QUERY = json.loads(urllib.request.urlopen(_r, timeout=60).read())["candidates"][0]["content"]["parts"][0]["text"].strip().splitlines()[0][:80]
+        print("auto query:", QUERY)
+    except Exception as e:
+        print("auto query failed", e)
 MUST = [w.lower() for w in (os.environ.get("MUST", "") or QUERY).split() if len(w) > 2]
 VOICE_ID = os.environ.get("VOICE_ID", "").strip() or "zfBanOXcD2coG8ktbXsn"
 OUT = "docs/r"; os.makedirs(OUT, exist_ok=True)
@@ -125,9 +137,19 @@ def cutout(im):
 
 TOYCARS = []
 if TOY and QUERY:
-    for k, view in enumerate(TOY_VIEWS[:4]):
-        im = ai_image(f"{QUERY} {TOY_STYLE}, {view}", 1000 + k)
-        if im: TOYCARS.append(cutout(im))
+    import time
+    from motion import good_cutout, ensure_n
+    cf = bool(os.environ.get("CF_ACCOUNT_ID") and os.environ.get("CF_API_TOKEN"))
+    for k in range(8):
+        if len(TOYCARS) >= 5: break
+        view = TOY_VIEWS[k % len(TOY_VIEWS)]
+        im = ai_image(f"{QUERY} {TOY_STYLE}, {view}", 1000 + k * 7)
+        if im:
+            c = cutout(im)
+            if good_cutout(c): TOYCARS.append(c)
+            else: print("rejected image", k)
+        if not cf: time.sleep(16)  # anonymous Pollinations: 1 request / 15 s
+    TOYCARS = ensure_n(TOYCARS, 4)
     print("toy cars:", len(TOYCARS))
 if not urls and QUERY and not TOYCARS:
     try:
@@ -156,8 +178,13 @@ for u in urls[:9]:
         photos.append(Image.open(io.BytesIO(get(u))).convert("RGB"))
     except Exception as e:
         print("photo failed", u, e)
+if not photos and os.environ.get("PHOTO"):
+    try: photos.append(Image.open(io.BytesIO(get(os.environ["PHOTO"]))).convert("RGB"))
+    except Exception as e: print("payload photo failed", e)
 if not photos:
     photos = [Image.new("RGB", (1600, 1000), NAVY)]
+while len(photos) < 4:
+    photos.append(photos[len(photos) % max(1, len(photos))].transpose(Image.FLIP_LEFT_RIGHT))
 print("photos:", len(photos), "candidates:", len(urls))
 open(f"{OUT}/{ID}_credits.txt", "w").write("\n".join(f"📷 {c}" for c in credits))
 
@@ -205,6 +232,14 @@ if ANIM:
 LAYERS = [layer(p) for p in photos]
 if TOY and TOYCARS:
     LAYERS = [(None, c) for c in TOYCARS]
+MCARS = []
+if TOY:
+    from motion import Car
+    src = TOYCARS or [p.convert("RGBA") for p in photos]
+    if not TOYCARS:  # real photos: cut the car out so it can move
+        src = [cutout(p) for p in photos]
+    MCARS = [Car(c, int(W * 0.92)) for c in src]
+    print("motion cars:", len(MCARS))
 
 AMP = None
 if ANIM:
@@ -380,7 +415,6 @@ def toy_bg(i):
     bg = Image.new("RGB", (W, H), c1); d = ImageDraw.Draw(bg)
     for y in range(0, H, 6):
         k = y / H; d.rectangle((0, y, W, y + 6), fill=tuple(int(c1[j] * (1 - k) + c2[j] * k) for j in range(3)))
-    d.ellipse((W * 0.1, H * 0.56, W * 0.9, H * 0.62), fill=tuple(int(v * 0.93) for v in c2))  # floor shadow
     _BGC[i] = bg
     return bg
 
@@ -389,17 +423,11 @@ def frame_toy(t):
     i, a, b = photo_at(t)
     lt = t - a
     im = toy_bg(i).copy()
-    # toy car: pops in with a bounce, slow turn/zoom
-    _, car = LAYERS[i % len(LAYERS)]
-    p = ease(lt / 0.3)
-    bounce = 1 + 0.12 * math.sin(min(1, lt / 0.45) * math.pi) * (1 - min(1, lt / 0.45))
-    z = (0.75 + 0.25 * p) * bounce * (1 + 0.04 * lt)
-    cw = int(W * 0.95 * z); ch = int(car.height * cw / car.width)
-    c = car.resize((cw, ch), Image.BILINEAR)
-    if car.mode == "RGBA":
-        im.paste(c, ((W - cw) // 2, int(H * 0.40 - ch / 2)), c)
-    else:
-        im.paste(c, ((W - cw) // 2, int(H * 0.40 - ch / 2)))
+    # car: drives in, brakes with dust + suspension bounce, then a slow 3D (depth) orbit
+    from motion import car_frame
+    im = im.convert("RGBA")
+    car_frame(im, MCARS[i % len(MCARS)], lt, i, int(H * 0.40), W)
+    im = im.convert("RGB")
     # character in the bottom corner: pose changes with each shot, bobs/squashes with the voice
     if POSES:
         n = int(t * FPS)
