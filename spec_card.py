@@ -1,0 +1,161 @@
+"""Chilak Parvaz «spec card» reel: clean branded template (logo, title, real car photo, animated spec cards).
+usage: python spec_card.py data.json out.mp4"""
+import sys, json, math, subprocess
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+
+W, H, FPS = 1080, 1920, 30
+D = json.load(open(sys.argv[1])); OUT = sys.argv[2]
+DUR = D.get("duration", 13)
+BG1, BG2 = (240, 236, 231), (226, 219, 212)
+INK, MUTED, RED, CARD = (24, 26, 32), (112, 106, 100), (196, 30, 42), (250, 248, 245)
+BLUE = (46, 112, 176)
+from PIL import features
+RAQM = features.check("raqm")
+KW = {"direction": "rtl", "language": "fa"} if RAQM else {}
+L = ImageFont.Layout.RAQM if RAQM else ImageFont.Layout.BASIC
+FD = D.get("fontdir", "fonts")
+def F(name, s): return ImageFont.truetype(f"{FD}/{name}", s, layout_engine=L)
+TITR = lambda s: F(D.get("titr", "Vazirmatn-Black.ttf"), s)
+VB = lambda s: F("Vazirmatn-Bold.ttf", s)
+VM = lambda s: F("Vazirmatn-Medium.ttf", s)
+EN = lambda s: ImageFont.truetype(f"{FD}/Vazirmatn-Bold.ttf", s)
+def fa(t):
+    if RAQM: return t
+    import arabic_reshaper
+    from bidi.algorithm import get_display
+    return get_display(arabic_reshaper.reshape(t))
+
+def ease(x): x = max(0, min(1, x)); return 1 - (1 - x) ** 3
+def prog(t, a, d=0.6): return ease((t - a) / d)
+
+# ---------- static layers ----------
+bg = Image.new("RGB", (W, H), BG1)
+g = Image.new("L", (W, H)); gd = ImageDraw.Draw(g)
+for r in range(1400, 0, -20):
+    gd.ellipse((W / 2 - r, 700 - r * 0.8, W / 2 + r, 700 + r * 0.8), fill=int(255 * (1 - r / 1400)))
+bg = Image.composite(bg, Image.new("RGB", (W, H), BG2), g.filter(ImageFilter.GaussianBlur(60)))
+
+logo = Image.open(D.get("logo", "logo.png")).convert("RGBA")
+logo = logo.resize((200, int(200 * logo.height / logo.width)), Image.LANCZOS)
+
+def rounded_mask(size, rad):
+    m = Image.new("L", size, 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, size[0] - 1, size[1] - 1), rad, fill=255); return m
+
+def shadow(size, rad, blur=28, alpha=60):
+    pad = blur * 2; s = Image.new("RGBA", (size[0] + pad * 2, size[1] + pad * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(s).rounded_rectangle((pad, pad + 14, pad + size[0], pad + size[1] + 14), rad, fill=(60, 40, 30, alpha))
+    return s.filter(ImageFilter.GaussianBlur(blur)), pad
+
+# car card
+CX0, CY0, CW, CH = 60, 500, 960, 560
+car = Image.open(D["photo"]).convert("RGB")
+for box in D.get("hide", []):  # cover AI-garbled plates etc.
+    ImageDraw.Draw(car).rounded_rectangle(box, 8, fill=(30, 30, 32))
+crop = D.get("crop")
+if crop: car = car.crop(crop)
+def car_frame(zoom):
+    s = max(CW / car.width, CH / car.height) * zoom
+    im = car.resize((int(car.width * s), int(car.height * s)), Image.LANCZOS)
+    x = (im.width - CW) // 2; y = (im.height - CH) // 2
+    return im.crop((x, y, x + CW, y + CH))
+card_sh, card_pad = shadow((CW, CH), 44)
+cmask = rounded_mask((CW, CH), 44)
+
+# spec rows
+ROWS = D["specs"]; RX, RW, RH, RY0, RGAP = 60, 960, 112, 1110, 16
+row_imgs = []
+for i, (lab, val) in enumerate(ROWS):
+    im = Image.new("RGBA", (RW, RH), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    hl = i == D.get("highlight", 0)
+    d.rounded_rectangle((0, 0, RW - 1, RH - 1), 30, fill=CARD + (255,), outline=RED if hl else (225, 218, 210), width=4 if hl else 2)
+    d.ellipse((RW - 58, RH / 2 - 9, RW - 40, RH / 2 + 9), fill=RED if hl else BLUE)
+    d.text((RW - 76, RH / 2), fa(lab), font=VB(38), fill=INK, anchor="rm", **KW)
+    d.text((36, RH / 2), fa(val), font=VM(34), fill=RED if hl else MUTED, anchor="lm", **KW)
+    row_imgs.append(im)
+row_sh, row_pad = shadow((RW, RH), 30, 18, 35)
+
+def paste_a(base, im, xy, a):
+    if a <= 0: return
+    if a < 1:
+        im = im.copy(); im.putalpha(im.getchannel("A").point(lambda v: int(v * a)))
+    base.alpha_composite(im, (int(xy[0]), int(xy[1])))
+
+def text_img(txt, font, fill):
+    d0 = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    txt = fa(txt); b = d0.textbbox((0, 0), txt, font=font, **KW); w, h = b[2] - b[0] + 20, b[3] - b[1] + 40
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((10 - b[0], 20 - b[1]), txt, font=font, fill=fill, **KW)
+    return im
+
+lab_im = text_img("— " + D["label"], VB(34), RED)
+t1 = text_img(D["title"], TITR(112), INK)
+t2 = text_img(D["title_accent"], TITR(112), RED)
+sub_im = text_img(D["subtitle"], VM(34), MUTED)
+en_im = Image.new("RGBA", (CW, 70), (0, 0, 0, 0)); ImageDraw.Draw(en_im).text((34, 30), D["en_tag"], font=EN(30), fill=INK)
+CTW = 720 if D.get("char") else 960
+cta = Image.new("RGBA", (CTW, 120), (0, 0, 0, 0)); cd = ImageDraw.Draw(cta)
+cd.rounded_rectangle((0, 0, CTW - 1, 119), 60, fill=INK)
+cd.text((CTW / 2, 60), fa(D["cta"]), font=VB(34 if D.get("char") else 40), fill=(255, 255, 255), anchor="mm", **KW)
+CHARS = []
+for f in D.get("char", []):
+    c = Image.open(f).convert("RGBA"); c = c.resize((int(300 * c.width / c.height), 300), Image.LANCZOS); CHARS.append(c)
+foot = text_img("@chilak_parvaz  |  همیشه چیلک پرواز", VM(28), MUTED)
+
+def frame(t):
+    im = bg.convert("RGBA")
+    # logo + line
+    a = prog(t, 0.0, 0.5); paste_a(im, logo, (W / 2 - logo.width / 2, 60 - 30 * (1 - a)), a)
+    lw = int(820 * prog(t, 0.2, 0.8))
+    if lw > 2:
+        ln = Image.new("RGBA", (lw, 4)); ld = ImageDraw.Draw(ln)
+        for x in range(lw):
+            k = x / max(1, lw - 1); ld.line((x, 0, x, 3), fill=tuple(int(BLUE[c] * (1 - k) + RED[c] * k) for c in range(3)) + (255,))
+        im.alpha_composite(ln, (int(W / 2 - lw / 2), 255))
+    # title block (right aligned)
+    a = prog(t, 0.15); paste_a(im, lab_im, (W - 60 - lab_im.width + 40 * (1 - a), 282), a)
+    a = prog(t, 0.25, 0.7); x = W - 60 - t1.width
+    paste_a(im, t1, (x + 60 * (1 - a), 318), a)
+    a2 = prog(t, 0.45, 0.7); paste_a(im, t2, (x - t2.width + 20 - 60 * (1 - a2), 318), a2)
+    a = prog(t, 0.7); paste_a(im, sub_im, (W - 60 - sub_im.width, 445 + 20 * (1 - a)), a)
+    # car card
+    a = prog(t, 0.6, 0.9); dy = 80 * (1 - a)
+    if a > 0:
+        paste_a(im, card_sh, (CX0 - card_pad, CY0 - card_pad + dy), a)
+        c = car_frame(1.10 - 0.08 * min(1, t / DUR)).convert("RGBA"); c.putalpha(cmask)
+        paste_a(im, c, (CX0, CY0 + dy), a)
+        paste_a(im, en_im, (CX0, CY0 + dy), prog(t, 1.2))
+    # rows
+    for i, r in enumerate(row_imgs):
+        st = D.get("row_times", [1.6 + k * 0.45 for k in range(len(row_imgs))])[i]; a = prog(t, st, 0.55)
+        y = RY0 + i * (RH + RGAP); x = RX + 120 * (1 - a)
+        paste_a(im, row_sh, (x - row_pad, y - row_pad), a); paste_a(im, r, (x, y), a)
+    # cta pulse
+    st = D.get("cta_time", 1.6 + len(row_imgs) * 0.45 + 0.6); a = prog(t, st)
+    s = 1 + 0.025 * math.sin(max(0, t - st) * 4) if a >= 1 else 1
+    c2 = cta.resize((int(CTW * s), int(120 * s)), Image.LANCZOS) if s != 1 else cta
+    cx = W - 60 - CTW / 2 if CHARS else W / 2
+    paste_a(im, c2, (cx - c2.width / 2, 1680 - c2.height / 2 + 40 * (1 - a)), a)
+    if CHARS:
+        ca = prog(t, 1.0, 0.7); ch = CHARS[int(t * 0.7) % len(CHARS)] if t > 2 else CHARS[0]
+        bob = 6 * math.sin(t * 3)
+        paste_a(im, ch, (40 - 200 * (1 - ca), 1600 + bob), ca)
+    paste_a(im, foot, (W / 2 - foot.width / 2, 1790), prog(t, st + 0.3))
+    # fade out
+    if t > DUR - 0.5:
+        k = (t - (DUR - 0.5)) / 0.5; im = Image.blend(im, Image.new("RGBA", (W, H), BG1 + (255,)), k * 0.6)
+    return im.convert("RGB")
+
+if "--still" in sys.argv:
+    frame(DUR - 1).save(OUT); sys.exit()
+AUD = []
+if D.get("voice"): AUD += ["-i", D["voice"]]
+if D.get("music"): AUD += ["-i", D["music"]]
+if len(AUD) == 4: AMAP = ["-filter_complex", "[1:a]volume=1.0[v];[2:a]volume=0.12[m];[v][m]amix=inputs=2:duration=first:normalize=0[a]", "-map", "0:v", "-map", "[a]"]
+elif AUD: AMAP = ["-map", "0:v", "-map", "1:a"]
+else: AMAP = []
+p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", *AUD, *AMAP,
+                      "-t", f"{DUR:.2f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", OUT], stdin=subprocess.PIPE)
+for n in range(int(DUR * FPS)):
+    p.stdin.write(frame(n / FPS).tobytes())
+p.stdin.close(); p.wait()
+if D.get("cover"): frame(DUR - 1).save(D["cover"], quality=88)

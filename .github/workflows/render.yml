@@ -42,13 +42,15 @@ jobs:
       - name: fonts (Vazirmatn, OFL)
         run: |
           mkdir -p fonts
-          for w in Black Medium; do
+          for w in Black Bold Medium; do
             [ -s fonts/Vazirmatn-$w.ttf ] || curl -sfL -o fonts/Vazirmatn-$w.ttf https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/ttf/Vazirmatn-$w.ttf
           done
       - run: python gen_music.py
-      - name: render (toy hook reel: AI toy car + Chilak character + motion; fallbacks kinetic / photo)
+      - name: render (spec-card reel for car intro/compare with our photos; else toy hook reel: AI toy car + Chilak character + motion; fallbacks kinetic / photo)
         run: |
-          if [ -n "$VOICE_TEXT" ] && [ "${REEL_STYLE:-toy}" = "toy" ]; then
+          if [ -n "$VOICE_TEXT" ] && python spec_reel.py; then
+            echo "spec-card reel (our photos)"
+          elif [ -n "$VOICE_TEXT" ] && [ "${REEL_STYLE:-toy}" = "toy" ]; then
             STYLE=toy python hook_reel.py || python kinetic.py || python render.py
           elif [ -n "$VOICE_TEXT" ] && [ "${REEL_STYLE}" = "kinetic" ]; then
             python kinetic.py || python render.py
