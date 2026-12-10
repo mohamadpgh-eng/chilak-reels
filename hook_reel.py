@@ -127,15 +127,31 @@ def layer(src):
 
 
 def cartoon(src):
-    """real photo -> flat cartoon look (keeps the exact car shape)."""
-    from PIL import ImageOps
-    sm = src.filter(ImageFilter.MedianFilter(7)).filter(ImageFilter.SMOOTH_MORE)
-    q = sm.quantize(colors=14, method=Image.Quantize.MEDIANCUT).convert("RGB")
-    from PIL import ImageEnhance
-    q = ImageEnhance.Color(q).enhance(1.35)
-    e = ImageOps.invert(src.convert("L").filter(ImageFilter.FIND_EDGES)).point(lambda v: 0 if v < 200 else 255)
-    e = e.filter(ImageFilter.MinFilter(3))
-    return Image.composite(q, Image.new("RGB", q.size, (20, 18, 30)), e)
+    """real photo -> bright flat cartoon look (keeps the exact car shape)."""
+    from PIL import ImageOps, ImageEnhance
+    src = ImageOps.autocontrast(src, cutoff=1)
+    src = ImageEnhance.Brightness(src).enhance(1.15)
+    sm = src.filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.SMOOTH_MORE)
+    q = sm.quantize(colors=18, method=Image.Quantize.MEDIANCUT).convert("RGB")
+    q = ImageEnhance.Color(q).enhance(1.5)
+    g = src.convert("L").filter(ImageFilter.SMOOTH)
+    e = g.filter(ImageFilter.FIND_EDGES).point(lambda v: 255 if v > 38 else 0).filter(ImageFilter.MaxFilter(3))
+    return Image.composite(Image.new("RGB", q.size, (25, 22, 35)), q, e)
+
+
+def anim_bg(i):
+    """bright brand-colour background with soft rays (changes hue per shot)."""
+    cols = [((255, 214, 70), (255, 150, 40)), ((90, 190, 255), (30, 110, 210)), ((255, 120, 120), (214, 40, 52))]
+    c1, c2 = cols[i % len(cols)]
+    bg = Image.new("RGB", (W, H), c1); d = ImageDraw.Draw(bg)
+    for y in range(0, H, 8):
+        k = y / H; d.rectangle((0, y, W, y + 8), fill=tuple(int(c1[j] * (1 - k) + c2[j] * k) for j in range(3)))
+    cx, cy = W / 2, H * 0.33
+    for a in range(0, 360, 20):
+        r = math.radians(a); r2 = math.radians(a + 9)
+        d.polygon([(cx, cy), (cx + 2000 * math.cos(r), cy + 2000 * math.sin(r)), (cx + 2000 * math.cos(r2), cy + 2000 * math.sin(r2))],
+                  fill=tuple(min(255, v + 18) for v in c1))
+    return bg
 
 
 if ANIM:
@@ -152,6 +168,7 @@ if ANIM:
     AMP = _np.clip(AMP / (_np.percentile(AMP, 95) + 1), 0, 1)
     from chilak_char import char_frame
     _lg = Image.open("logo.png").convert("RGBA")
+    BGS = [anim_bg(k) for k in range(3)]
     CHAR = {(m, b): char_frame(m / 3, b, 0.6 if m else 0.2, _lg) for m in range(4) for b in (False, True)}
 
 # ---------- 3) timeline ----------
@@ -256,9 +273,9 @@ def bubble(im, text, f, cx, cy, maxw, fill=WHITE, ink=BLACK, tail=None):
 
 def frame_anim(t):
     i, a, b = photo_at(t)
-    bg, fg = LAYERS[i % len(LAYERS)]
+    _, fg = LAYERS[i % len(LAYERS)]
     lt = t - a
-    im = bg.copy()
+    im = BGS[i % len(BGS)].copy()
     # cartoon photo in a tilted white "card", slides/pops in on every cut
     p = ease(lt / 0.35)
     z = (0.82 + 0.18 * p) * (1 + 0.03 * lt)
