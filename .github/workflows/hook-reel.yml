@@ -8,7 +8,7 @@ on:
       query: {description: "Wikimedia Commons search", default: "Toyota Land Cruiser"}
       must: {description: "words every photo title must contain", default: "Land Cruiser"}
       photos: {description: "optional photo URLs separated by |", default: ""}
-      style: {description: "anim = cartoon + Chilak character, empty = real photos", default: "anim"}
+      style: {description: "anim = cartoon + Chilak character, empty = real photos", default: "toy"}
 permissions:
   contents: write
 concurrency: {group: render, cancel-in-progress: false}
@@ -27,11 +27,13 @@ jobs:
       ELEVEN_KEY: ${{ secrets.ELEVEN_KEY }}
       GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
       VOICE_ID: ${{ vars.VOICE_ID }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - name: tools
         run: |
-          pip install -q pillow arabic-reshaper python-bidi numpy scipy imageio-ffmpeg edge-tts
+          pip install -q pillow arabic-reshaper python-bidi numpy scipy imageio-ffmpeg edge-tts rembg onnxruntime
           if ! command -v ffmpeg >/dev/null; then
             mkdir -p "$HOME/bin" && ln -sf "$(python -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')" "$HOME/bin/ffmpeg"
             echo "$HOME/bin" >> "$GITHUB_PATH"
