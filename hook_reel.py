@@ -10,6 +10,10 @@ W, H, FPS = 1080, 1920, 30
 ID = os.environ["ID"]
 TEXT = re.sub(r"\s+", " ", os.environ.get("VOICE_TEXT", "")).strip()
 HOOK = os.environ.get("HOOK", "").strip() or re.split(r"(?<=[؟?!])\s", TEXT)[0]
+ASK = "نظر تو چیه؟ تو کامنتا برامون بنویس."  # comment question instead of asking for likes
+if TEXT and ASK not in TEXT:
+    _k = TEXT.find("همیشه چیلک")
+    TEXT = (TEXT[:_k] + ASK + " " + TEXT[_k:]) if _k > 0 else (TEXT + " " + ASK)
 QUERY = os.environ.get("QUERY", "").strip()
 if not QUERY and os.environ.get("STYLE", "").strip() == "toy" and os.environ.get("GEMINI_KEY"):
     try:  # English make/model for the image prompt, from the Persian title/narration
@@ -88,7 +92,7 @@ else:
         if ew: starts = char_starts(TEXT, ew)
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", voice, "-ac", "1", "-ar", "16000", f"{TMP}/v.wav"], check=True)
 with wave.open(f"{TMP}/v.wav") as w: VDUR = w.getnframes() / w.getframerate()
-OUTRO = 2.2
+OUTRO = 2.8
 DUR = VDUR + 0.6 + OUTRO
 NF = int(DUR * FPS)
 if not starts:  # even spread fallback
@@ -326,6 +330,7 @@ def frame(n):
         lw = int(640 * (0.7 + 0.3 * p)); lg = logo.resize((lw, int(logo.height * lw / logo.width)), Image.LANCZOS)
         im.paste(lg, ((W - lw) // 2, int(H * 0.40 - lg.height / 2)), lg)
         if p > 0.3: text_block(d, "همیشه چیلک پرواز", fS, H * 0.62, YEL)
+        if p > 0.6: text_block(d, "نظرت چیه؟ کامنت کن", fS, H * 0.74, WHITE)
         return im
     if ANIM:
         return frame_anim(t)
