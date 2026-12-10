@@ -61,7 +61,7 @@ voice, starts = f"{TMP}/{ID}_voice.mp3", None
 if os.environ.get("VOICE_FILE"):
     voice = os.environ["VOICE_FILE"]
 else:
-    TT, ok = TEXT.replace("چیلک", "چیلَک"), False
+    TT, ok = TEXT.replace("چیلک پرواز", "چیلَک، پرواز").replace("چیلک", "چیلَک"), False
     for model in (("eleven_v3", "eleven_multilingual_v2") if os.environ.get("ELEVEN_KEY") else ()):
         try:
             req = urllib.request.Request(

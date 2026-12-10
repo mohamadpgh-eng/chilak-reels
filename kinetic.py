@@ -35,7 +35,7 @@ if os.environ.get("VOICE_FILE"):
     voice = os.environ["VOICE_FILE"]
 else:
     from free_tts import say, char_starts
-    TT = TEXT.replace("چیلک", "چیلَک")  # pronunciation hint (Chi-LAK)
+    TT = TEXT.replace("چیلک پرواز", "چیلَک، پرواز").replace("چیلک", "چیلَک")  # pronunciation hint (Chi-LAK)
     ok = False
     for model in (("eleven_v3", "eleven_multilingual_v2") if os.environ.get("ELEVEN_KEY") else ()):
         try:

@@ -58,7 +58,7 @@ if os.environ.get("ELEVEN_KEY"):
     for model in ("eleven_v3", "eleven_multilingual_v2"):
         try:
             r = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}?output_format=mp3_44100_128",
-                                       data=json.dumps({"text": TEXT.replace("چیلک", "چیلَک"), "model_id": model}).encode(),
+                                       data=json.dumps({"text": TEXT.replace("چیلک پرواز", "چیلَک، پرواز").replace("چیلک", "چیلَک"), "model_id": model}).encode(),
                                        headers={"xi-api-key": os.environ["ELEVEN_KEY"], "Content-Type": "application/json", "Accept": "audio/mpeg"})
             open(voice, "wb").write(urllib.request.urlopen(r, timeout=180).read()); ok = True; print("voice ok", model); break
         except Exception as e:
