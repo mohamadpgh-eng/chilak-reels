@@ -113,7 +113,7 @@ elif VOICE_TEXT:
         try:
             req = urllib.request.Request(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}?output_format=mp3_44100_128",
-                data=json.dumps({"text": VOICE_TEXT.replace("چیلک", "چیلَک"), "model_id": model}).encode(),
+                data=json.dumps({"text": VOICE_TEXT.replace("چیلک پرواز", "چیلَک، پرواز").replace("چیلک", "چیلَک"), "model_id": model}).encode(),
                 headers={"xi-api-key": os.environ["ELEVEN_KEY"], "Content-Type": "application/json", "Accept": "audio/mpeg"})
             open(f"{OUT}/{ID}_voice.mp3", "wb").write(urllib.request.urlopen(req, timeout=120).read())
             voice = f"{OUT}/{ID}_voice.mp3"; print("voice ok:", model, VOICE_ID); break
