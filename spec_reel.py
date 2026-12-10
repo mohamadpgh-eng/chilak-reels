@@ -30,15 +30,19 @@ Return ONLY JSON:
  "voice_intro": one short spoken Persian hook sentence (max 12 words),
  "voice_specs": one short spoken Persian sentence per spec, same order,
  "cta": short Persian question inviting comments, max 7 words, ending with "کامنت کن"}}"""
-try:
-    req = urllib.request.Request(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + os.environ["GEMINI_KEY"],
-        data=json.dumps({"contents": [{"parts": [{"text": PROMPT}]}],
-                         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3}}).encode(),
-        headers={"Content-Type": "application/json"})
-    J = json.loads(json.loads(urllib.request.urlopen(req, timeout=90).read())["candidates"][0]["content"]["parts"][0]["text"])
-except Exception as e:
-    print("spec: gemini failed", e); sys.exit(1)
+J = None
+for model in ("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-lite-latest"):
+    try:
+        req = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + os.environ["GEMINI_KEY"],
+            data=json.dumps({"contents": [{"parts": [{"text": PROMPT}]}],
+                             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3}}).encode(),
+            headers={"Content-Type": "application/json"})
+        J = json.loads(json.loads(urllib.request.urlopen(req, timeout=90).read())["candidates"][0]["content"]["parts"][0]["text"])
+        print("gemini ok", model); break
+    except Exception as e:
+        print("spec: gemini failed", model, e, getattr(e, "read", lambda: b"")()[:200])
+if not J: sys.exit(1)
 print("spec plan:", json.dumps(J, ensure_ascii=False)[:600])
 specs = [s for s in J.get("specs", []) if isinstance(s, list) and len(s) == 2][:4]
 if J.get("slug") not in slugs or len(specs) < 2:
