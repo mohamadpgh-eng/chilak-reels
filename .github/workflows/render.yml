@@ -15,7 +15,7 @@ concurrency: {group: render, cancel-in-progress: false}
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       ID: ${{ github.event.client_payload.id || inputs.id }}
       TITLE: ${{ github.event.client_payload.title || inputs.title }}
@@ -26,11 +26,15 @@ jobs:
       ELEVEN_KEY: ${{ secrets.ELEVEN_KEY }}
       GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
       VOICE_ID: ${{ vars.VOICE_ID }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - name: tools (pip only, no slow apt)
         run: |
           pip install -q pillow arabic-reshaper python-bidi numpy scipy imageio-ffmpeg edge-tts
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q transformers opencv-python-headless rembg onnxruntime
           if ! command -v ffmpeg >/dev/null; then
             mkdir -p "$HOME/bin" && ln -sf "$(python -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')" "$HOME/bin/ffmpeg"
             echo "$HOME/bin" >> "$GITHUB_PATH"
@@ -42,9 +46,11 @@ jobs:
             [ -s fonts/Vazirmatn-$w.ttf ] || curl -sfL -o fonts/Vazirmatn-$w.ttf https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/ttf/Vazirmatn-$w.ttf
           done
       - run: python gen_music.py
-      - name: render (kinetic text reel; photo reel if no voice text or kinetic fails)
+      - name: render (toy hook reel: AI toy car + Chilak character + motion; fallbacks kinetic / photo)
         run: |
-          if [ -n "$VOICE_TEXT" ] && [ "${REEL_STYLE:-kinetic}" = "kinetic" ]; then
+          if [ -n "$VOICE_TEXT" ] && [ "${REEL_STYLE:-toy}" = "toy" ]; then
+            STYLE=toy python hook_reel.py || python kinetic.py || python render.py
+          elif [ -n "$VOICE_TEXT" ] && [ "${REEL_STYLE}" = "kinetic" ]; then
             python kinetic.py || python render.py
           else
             python render.py
