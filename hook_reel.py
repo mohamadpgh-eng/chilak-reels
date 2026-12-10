@@ -57,7 +57,16 @@ else:
             if len(pairs) == len(TEXT): starts = [s for _, s in pairs]
             ok = True; print("voice ok:", model, VOICE_ID, "timing", bool(starts)); break
         except Exception as e:
-            print("voice failed", model, e)
+            print("voice failed", model, e, getattr(e, "read", lambda: b"")()[:300])
+    if not ok and os.environ.get("ELEVEN_KEY"):  # plain endpoint (no timing)
+        try:
+            req = urllib.request.Request(
+                f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}?output_format=mp3_44100_128",
+                data=json.dumps({"text": TT, "model_id": "eleven_multilingual_v2"}).encode(),
+                headers={"xi-api-key": os.environ["ELEVEN_KEY"], "Content-Type": "application/json", "Accept": "audio/mpeg"})
+            open(voice, "wb").write(urllib.request.urlopen(req, timeout=180).read()); ok = True; print("voice ok: plain")
+        except Exception as e:
+            print("voice failed plain", e, getattr(e, "read", lambda: b"")()[:300])
     if not ok:
         from free_tts import say, char_starts
         ew = say(TEXT, voice)
@@ -86,7 +95,7 @@ if not urls and QUERY:
             ii = (p.get("imageinfo") or [{}])[0]
             md = ii.get("extmetadata", {})
             lic = md.get("LicenseShortName", {}).get("value", "")
-            if not all(m in t for m in MUST) or any(b in t for b in bad): continue
+            if not all(m in t for m in MUST) or any(re.search(rf"\b{b}\b", t) for b in bad): continue
             if ii.get("width", 0) < 1000 or ii.get("width", 0) < ii.get("height", 1): continue
             if not re.search(r"CC0|Public domain|CC BY", lic, re.I): continue
             artist = re.sub("<[^>]+>", "", md.get("Artist", {}).get("value", "")).strip()[:60]
@@ -102,7 +111,7 @@ for u in urls[:9]:
         print("photo failed", u, e)
 if not photos:
     photos = [Image.new("RGB", (1600, 1000), NAVY)]
-print("photos:", len(photos))
+print("photos:", len(photos), "candidates:", len(urls))
 open(f"{OUT}/{ID}_credits.txt", "w").write("\n".join(f"📷 {c}" for c in credits))
 
 
