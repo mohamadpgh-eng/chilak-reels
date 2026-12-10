@@ -16,7 +16,7 @@ def get(u, tries=4):
         except Exception as e:
             if k == tries - 1: raise
             time.sleep(10 * (k + 1))
-day = datetime.date.today().isoformat(); os.makedirs("raw-zips", exist_ok=True)
+day = datetime.datetime.now().strftime("%Y-%m-%d_%H%M"); os.makedirs("raw-zips", exist_ok=True)
 zp = f"raw-zips/raw-photos-{day}.zip"; n_all = 0
 with zipfile.ZipFile(zp, "w", zipfile.ZIP_STORED) as z:
     for slug, (q, must) in CARS.items():
@@ -28,7 +28,7 @@ with zipfile.ZipFile(zp, "w", zipfile.ZIP_STORED) as z:
         for p in sorted(pages, key=lambda p: p.get("index", 99)):
             t = p["title"].lower().replace("_", " "); ii = (p.get("imageinfo") or [{}])[0]; md = ii.get("extmetadata", {})
             lic = md.get("LicenseShortName", {}).get("value", "")
-            if must not in t or any(b in t for b in BAD): continue
+            if must not in t or any(re.search(rf"\b{b}\b", t) for b in BAD): continue
             if ii.get("width", 0) < 1600 or ii["width"] < ii["height"] * 1.2: continue
             if not re.search(r"CC0|Public domain|CC BY(?!-NC)", lic, re.I): continue
             try: data = get(ii.get("thumburl") or ii["url"])
