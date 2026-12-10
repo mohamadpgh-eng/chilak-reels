@@ -18,6 +18,7 @@ TMP = "/tmp/hook"; os.makedirs(TMP, exist_ok=True)
 RAQM = features.check("raqm")
 KW = {"direction": "rtl", "language": "fa"} if RAQM else {}
 YEL, WHITE, BLACK, NAVY = (255, 206, 40), (255, 255, 255), (0, 0, 0), (8, 14, 36)
+ANIM = os.environ.get("STYLE", "").strip() == "anim"
 UA = {"User-Agent": "ChilakReels/1.0 (https://github.com/mohamadpgh-eng/chilak-reels)"}
 
 
@@ -125,7 +126,33 @@ def layer(src):
     return bg, fg
 
 
+def cartoon(src):
+    """real photo -> flat cartoon look (keeps the exact car shape)."""
+    from PIL import ImageOps
+    sm = src.filter(ImageFilter.MedianFilter(7)).filter(ImageFilter.SMOOTH_MORE)
+    q = sm.quantize(colors=14, method=Image.Quantize.MEDIANCUT).convert("RGB")
+    from PIL import ImageEnhance
+    q = ImageEnhance.Color(q).enhance(1.35)
+    e = ImageOps.invert(src.convert("L").filter(ImageFilter.FIND_EDGES)).point(lambda v: 0 if v < 200 else 255)
+    e = e.filter(ImageFilter.MinFilter(3))
+    return Image.composite(q, Image.new("RGB", q.size, (20, 18, 30)), e)
+
+
+if ANIM:
+    photos = [cartoon(p) for p in photos]
 LAYERS = [layer(p) for p in photos]
+
+AMP = None
+if ANIM:
+    import numpy as _np
+    with wave.open(f"{TMP}/v.wav") as w:
+        a = _np.frombuffer(w.readframes(w.getnframes()), dtype=_np.int16).astype(_np.float32)
+    hop = 16000 // FPS
+    AMP = _np.array([_np.sqrt((a[i:i + hop] ** 2).mean() + 1) for i in range(0, len(a), hop)])
+    AMP = _np.clip(AMP / (_np.percentile(AMP, 95) + 1), 0, 1)
+    from chilak_char import char_frame
+    _lg = Image.open("logo.png").convert("RGBA")
+    CHAR = {(m, b): char_frame(m / 3, b, 0.6 if m else 0.2, _lg) for m in range(4) for b in (False, True)}
 
 # ---------- 3) timeline ----------
 words = [(m.group(), m.start(), m.end()) for m in re.finditer(r"\S+", TEXT)]
@@ -188,6 +215,8 @@ def frame(n):
         im.paste(lg, ((W - lw) // 2, int(H * 0.40 - lg.height / 2)), lg)
         if p > 0.3: text_block(d, "همیشه چیلک پرواز", fS, H * 0.62, YEL)
         return im
+    if ANIM:
+        return frame_anim(t)
     i, a, b = photo_at(t)
     bg, fg = LAYERS[i % len(LAYERS)]
     lt = t - a
@@ -206,6 +235,59 @@ def frame(n):
         cur = [c for c in CH if c[1] <= t + 0.05]
         if cur:
             text_block(d, cur[-1][0], fB, H * 0.80, WHITE, stroke=7)
+    return im
+
+
+def bubble(im, text, f, cx, cy, maxw, fill=WHITE, ink=BLACK, tail=None):
+    d = ImageDraw.Draw(im)
+    lines = wrap(text, f, maxw - 60)
+    lh = f.size * 1.3
+    bw = max(d.textlength(fa(l), font=f, **KW) for l in lines) + 70
+    bh = lh * len(lines) + 40
+    x0, y0 = cx - bw / 2, cy - bh / 2
+    if tail:
+        d.polygon([(tail[0], tail[1]), (cx - 40, y0 + bh - 4), (cx + 10, y0 + bh - 4)], fill=fill, outline=BLACK)
+    d.rounded_rectangle((x0, y0, x0 + bw, y0 + bh), 40, fill=fill, outline=BLACK, width=6)
+    y = y0 + 20
+    for l in lines:
+        tw = d.textlength(fa(l), font=f, **KW)
+        d.text((cx - tw / 2, y), fa(l), font=f, fill=ink, **KW); y += lh
+
+
+def frame_anim(t):
+    i, a, b = photo_at(t)
+    bg, fg = LAYERS[i % len(LAYERS)]
+    lt = t - a
+    im = bg.copy()
+    # cartoon photo in a tilted white "card", slides/pops in on every cut
+    p = ease(lt / 0.35)
+    z = (0.82 + 0.18 * p) * (1 + 0.03 * lt)
+    fw, fh = int(fg.width * 0.92 * z), int(fg.height * 0.92 * z)
+    card = Image.new("RGBA", (fw + 28, fh + 28), WHITE + (255,))
+    card.paste(fg.resize((fw, fh), Image.BILINEAR), (14, 14))
+    card = card.rotate((-3 if i % 2 else 3) * (1 - p) + (-1.5 if i % 2 else 1.5), expand=True, resample=Image.BICUBIC)
+    off = int((1 - p) * (W if i % 2 else -W) * 0.6)
+    im.paste(card, ((W - card.width) // 2 + off, int(H * 0.33 - card.height / 2)), card)
+    d = ImageDraw.Draw(im)
+    # character (mouth follows the voice, blinks every ~3s, small bob)
+    n = int(t * FPS)
+    amp = AMP[min(n, len(AMP) - 1)] if AMP is not None and t < VDUR else 0
+    m = min(3, int(amp * 4)); blink = (t % 3.1) < 0.12
+    ch = CHAR[(m, blink)]
+    bob = int(6 * math.sin(t * 6))
+    sc = 0.95
+    chs = ch.resize((int(ch.width * sc), int(ch.height * sc)))
+    im.paste(chs, (-30, H - chs.height + 40 + bob), chs)
+    if t < hook_end:  # hook: big pop card
+        q = ease(t / 0.3); s2 = 0.6 + 0.4 * q + 0.08 * math.sin(min(1, t / 0.3) * math.pi)
+        f2 = font("Black", int(104 * s2))
+        bubble(im, HOOK, f2, W / 2, H * 0.62, W - 80, fill=YEL, ink=BLACK)
+    else:
+        cur = [c for c in CH if c[1] <= t + 0.05]
+        if cur:
+            age = t - cur[-1][1]; q = ease(age / 0.18)
+            f2 = font("Black", int(70 * (0.85 + 0.15 * q)))
+            bubble(im, cur[-1][0], f2, W * 0.62, H * 0.64, W * 0.7, tail=(W * 0.40, H * 0.72))
     return im
 
 
