@@ -103,23 +103,23 @@ Image.alpha_composite(bg.convert("RGBA"), ov).convert("RGB").save(f"{OUT}/{ID}.j
 # optional voice-over (ElevenLabs). No key / error -> silent music-only reel as before
 import hashlib, glob, json, wave
 VOICE_TEXT = os.environ.get("VOICE_TEXT", "").strip()
-VOICE_ID = os.environ.get("VOICE_ID", "").strip() or "pqHfZKP75CvOlQylNhV4"  # Bill
+VOICE_ID = os.environ.get("VOICE_ID", "").strip() or "zfBanOXcD2coG8ktbXsn"  # chosen Persian voice
 voice = None
 if os.environ.get("VOICE_FILE"):
     voice = os.environ["VOICE_FILE"]
 elif VOICE_TEXT:
     from free_tts import say
-    if say(VOICE_TEXT, f"{OUT}/{ID}_voice.mp3") is not None: voice = f"{OUT}/{ID}_voice.mp3"
-    for model in (() if voice or not os.environ.get("ELEVEN_KEY") else ("eleven_v3", "eleven_multilingual_v2")):
+    for model in (("eleven_v3", "eleven_multilingual_v2") if os.environ.get("ELEVEN_KEY") else ()):
         try:
             req = urllib.request.Request(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}?output_format=mp3_44100_128",
-                data=json.dumps({"text": VOICE_TEXT, "model_id": model}).encode(),
+                data=json.dumps({"text": VOICE_TEXT.replace("چیلک", "چیلَک"), "model_id": model}).encode(),
                 headers={"xi-api-key": os.environ["ELEVEN_KEY"], "Content-Type": "application/json", "Accept": "audio/mpeg"})
             open(f"{OUT}/{ID}_voice.mp3", "wb").write(urllib.request.urlopen(req, timeout=120).read())
-            voice = f"{OUT}/{ID}_voice.mp3"; print("voice ok:", model); break
+            voice = f"{OUT}/{ID}_voice.mp3"; print("voice ok:", model, VOICE_ID); break
         except Exception as e:
             print("voice failed", model, e)
+    if not voice and say(VOICE_TEXT, f"{OUT}/{ID}_voice.mp3") is not None: voice = f"{OUT}/{ID}_voice.mp3"
 DUR = 10.0
 if voice:
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", voice, "-ac", "1", "-ar", "16000", f"{OUT}/{ID}_v.wav"], check=True)
