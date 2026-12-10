@@ -18,7 +18,9 @@ TMP = "/tmp/hook"; os.makedirs(TMP, exist_ok=True)
 RAQM = features.check("raqm")
 KW = {"direction": "rtl", "language": "fa"} if RAQM else {}
 YEL, WHITE, BLACK, NAVY = (255, 206, 40), (255, 255, 255), (0, 0, 0), (8, 14, 36)
-ANIM = os.environ.get("STYLE", "").strip() == "anim"
+STYLE = os.environ.get("STYLE", "").strip()
+ANIM = STYLE == "anim"
+TOY = STYLE == "toy"
 UA = {"User-Agent": "ChilakReels/1.0 (https://github.com/mohamadpgh-eng/chilak-reels)"}
 
 
@@ -83,7 +85,51 @@ if not starts:  # even spread fallback
 # ---------- 2) photos of the exact model ----------
 credits, photos = [], []
 urls = [u for u in os.environ.get("PHOTOS", "").split("|") if u.strip()]
-if not urls and QUERY:
+TOY_STYLE = ("as a cute 3D designer toy, soft clay-like matte plastic material, chunky rounded proportions with big wheels, "
+             "accurate recognizable shape and details of the real model, full car visible, plain solid light-grey background, "
+             "soft studio lighting, Pixar style 3D render, high detail, centered")
+TOY_VIEWS = ["three-quarter front view", "side view", "three-quarter rear view", "front view", "three-quarter front view, low angle"]
+
+
+def ai_image(prompt, seed):
+    """free text-to-image: Cloudflare Workers AI (flux-1-schnell) -> Pollinations fallback."""
+    acc, tok = os.environ.get("CF_ACCOUNT_ID"), os.environ.get("CF_API_TOKEN")
+    if acc and tok:
+        try:
+            req = urllib.request.Request(
+                f"https://api.cloudflare.com/client/v4/accounts/{acc}/ai/run/@cf/black-forest-labs/flux-1-schnell",
+                data=json.dumps({"prompt": prompt, "steps": 8, "seed": seed}).encode(),
+                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+            r = json.loads(urllib.request.urlopen(req, timeout=120).read())
+            return Image.open(io.BytesIO(base64.b64decode(r["result"]["image"]))).convert("RGB")
+        except Exception as e:
+            print("cloudflare image failed", e, getattr(e, "read", lambda: b"")()[:200])
+    try:
+        u = "https://image.pollinations.ai/prompt/" + urllib.parse.quote(prompt) + f"?width=1024&height=1024&seed={seed}&nologo=true&model=flux"
+        return Image.open(io.BytesIO(get(u, timeout=180))).convert("RGB")
+    except Exception as e:
+        print("pollinations failed", e)
+    return None
+
+
+def cutout(im):
+    """remove the plain background -> RGBA (rembg); keeps the toy only."""
+    try:
+        from rembg import remove, new_session
+        global _RS
+        if "_RS" not in globals(): _RS = new_session("isnet-general-use")
+        return remove(im, session=_RS).convert("RGBA")
+    except Exception as e:
+        print("rembg failed", e); return im.convert("RGBA")
+
+
+TOYCARS = []
+if TOY and QUERY:
+    for k, view in enumerate(TOY_VIEWS[:4]):
+        im = ai_image(f"{QUERY} {TOY_STYLE}, {view}", 1000 + k)
+        if im: TOYCARS.append(cutout(im))
+    print("toy cars:", len(TOYCARS))
+if not urls and QUERY and not TOYCARS:
     try:
         api = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({
             "action": "query", "format": "json", "generator": "search", "gsrnamespace": 6, "gsrlimit": 50,
@@ -157,6 +203,8 @@ def anim_bg(i):
 if ANIM:
     photos = [cartoon(p) for p in photos]
 LAYERS = [layer(p) for p in photos]
+if TOY and TOYCARS:
+    LAYERS = [(None, c) for c in TOYCARS]
 
 AMP = None
 if ANIM:
@@ -170,6 +218,18 @@ if ANIM:
     _lg = Image.open("logo.png").convert("RGBA")
     BGS = [anim_bg(k) for k in range(3)]
     CHAR = {(m, b): char_frame(m / 3, b, 0.6 if m else 0.2, _lg) for m in range(4) for b in (False, True)}
+
+POSES = []
+if TOY:
+    for f in sorted(glob.glob("assets/char/*.png")):
+        POSES.append(Image.open(f).convert("RGBA"))
+    print("character poses:", len(POSES))
+    import numpy as _np2
+    with wave.open(f"{TMP}/v.wav") as w:
+        a = _np2.frombuffer(w.readframes(w.getnframes()), dtype=_np2.int16).astype(_np2.float32)
+    hop = 16000 // FPS
+    AMP = _np2.array([_np2.sqrt((a[i:i + hop] ** 2).mean() + 1) for i in range(0, len(a), hop)])
+    AMP = _np2.clip(AMP / (_np2.percentile(AMP, 95) + 1), 0, 1)
 
 # ---------- 3) timeline ----------
 words = [(m.group(), m.start(), m.end()) for m in re.finditer(r"\S+", TEXT)]
@@ -234,6 +294,8 @@ def frame(n):
         return im
     if ANIM:
         return frame_anim(t)
+    if TOY:
+        return frame_toy(t)
     i, a, b = photo_at(t)
     bg, fg = LAYERS[i % len(LAYERS)]
     lt = t - a
@@ -305,6 +367,58 @@ def frame_anim(t):
             age = t - cur[-1][1]; q = ease(age / 0.18)
             f2 = font("Black", int(70 * (0.85 + 0.15 * q)))
             bubble(im, cur[-1][0], f2, W * 0.62, H * 0.64, W * 0.7, tail=(W * 0.40, H * 0.72))
+    return im
+
+
+PASTEL = [((250, 232, 236), (236, 214, 226)), ((226, 238, 252), (204, 222, 246)), ((255, 241, 214), (250, 222, 190)), ((226, 246, 232), (206, 232, 214))]
+_BGC = {}
+
+
+def toy_bg(i):
+    if i in _BGC: return _BGC[i]
+    c1, c2 = PASTEL[i % len(PASTEL)]
+    bg = Image.new("RGB", (W, H), c1); d = ImageDraw.Draw(bg)
+    for y in range(0, H, 6):
+        k = y / H; d.rectangle((0, y, W, y + 6), fill=tuple(int(c1[j] * (1 - k) + c2[j] * k) for j in range(3)))
+    d.ellipse((W * 0.1, H * 0.56, W * 0.9, H * 0.62), fill=tuple(int(v * 0.93) for v in c2))  # floor shadow
+    _BGC[i] = bg
+    return bg
+
+
+def frame_toy(t):
+    i, a, b = photo_at(t)
+    lt = t - a
+    im = toy_bg(i).copy()
+    # toy car: pops in with a bounce, slow turn/zoom
+    _, car = LAYERS[i % len(LAYERS)]
+    p = ease(lt / 0.3)
+    bounce = 1 + 0.12 * math.sin(min(1, lt / 0.45) * math.pi) * (1 - min(1, lt / 0.45))
+    z = (0.75 + 0.25 * p) * bounce * (1 + 0.04 * lt)
+    cw = int(W * 0.95 * z); ch = int(car.height * cw / car.width)
+    c = car.resize((cw, ch), Image.BILINEAR)
+    if car.mode == "RGBA":
+        im.paste(c, ((W - cw) // 2, int(H * 0.40 - ch / 2)), c)
+    else:
+        im.paste(c, ((W - cw) // 2, int(H * 0.40 - ch / 2)))
+    # character in the bottom corner: pose changes with each shot, bobs/squashes with the voice
+    if POSES:
+        n = int(t * FPS)
+        amp = AMP[min(n, len(AMP) - 1)] if t < VDUR else 0
+        pose = POSES[0] if t < hook_end else POSES[i % len(POSES)]
+        sq = 1 + 0.05 * amp
+        hgt = int(H * 0.40 * (2 - sq)); wid = int(pose.width * hgt / pose.height * sq)
+        ps = pose.resize((wid, hgt), Image.BILINEAR)
+        bob = int(-14 * abs(math.sin(t * 5)) * (0.4 + amp))
+        im.paste(ps, (W - wid + 30, H - hgt - 20 + bob), ps)
+    if t < hook_end:
+        q = ease(t / 0.3); s2 = 0.6 + 0.4 * q + 0.08 * math.sin(min(1, t / 0.3) * math.pi)
+        bubble(im, HOOK, font("Black", int(100 * s2)), W / 2, H * 0.12, W - 80, fill=YEL, ink=BLACK)
+    else:
+        cur = [c for c in CH if c[1] <= t + 0.05]
+        if cur:
+            age = t - cur[-1][1]; q = ease(age / 0.18)
+            bubble(im, cur[-1][0], font("Black", int(70 * (0.85 + 0.15 * q))), W * 0.40, H * 0.70, W * 0.66,
+                   tail=(W * 0.62, H * 0.76))
     return im
 
 
