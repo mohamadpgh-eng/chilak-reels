@@ -8,6 +8,7 @@ on:
       query: {description: "Wikimedia Commons search", default: "Toyota Land Cruiser"}
       must: {description: "words every photo title must contain", default: "Land Cruiser"}
       photos: {description: "optional photo URLs separated by |", default: ""}
+      style: {description: "anim = cartoon + Chilak character, empty = real photos", default: "anim"}
 permissions:
   contents: write
 concurrency: {group: render, cancel-in-progress: false}
@@ -22,6 +23,7 @@ jobs:
       QUERY: ${{ inputs.query }}
       MUST: ${{ inputs.must }}
       PHOTOS: ${{ inputs.photos }}
+      STYLE: ${{ inputs.style }}
       ELEVEN_KEY: ${{ secrets.ELEVEN_KEY }}
       GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
       VOICE_ID: ${{ vars.VOICE_ID }}
