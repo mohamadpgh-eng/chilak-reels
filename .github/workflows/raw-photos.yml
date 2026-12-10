@@ -1,0 +1,22 @@
+name: raw-photos
+on:
+  workflow_dispatch:
+    inputs:
+      cars_json: {description: 'optional {"slug": ["search", "must-word"]}', default: ""}
+  schedule:
+    - cron: "30 4 * * 5"   # Fridays 08:00 Tehran
+permissions:
+  contents: write
+jobs:
+  raw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python tools/raw_photos.py
+        env:
+          CARS_JSON: ${{ inputs.cars_json }}
+      - run: |
+          ls -t raw-zips/*.zip | tail -n +5 | xargs -r rm -f   # keep last 4 zips
+          git config user.name chilak-bot && git config user.email bot@chilakparvaz.co.ir
+          git add -A raw-zips && git commit -qm "raw photos $(date +%F)" && git push -q || echo "nothing new"
