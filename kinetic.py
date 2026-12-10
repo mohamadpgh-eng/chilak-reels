@@ -8,7 +8,7 @@ W, H, FPS = 1080, 1920, 30
 NAVY, BLUE, RED, WHITE, GOLD = (8, 14, 36), (36, 110, 210), (214, 40, 52), (255, 255, 255), (255, 196, 60)
 ID = os.environ["ID"]
 TEXT = re.sub(r"\s+", " ", os.environ.get("VOICE_TEXT", "")).strip()
-VOICE_ID = os.environ.get("VOICE_ID", "").strip() or "pqHfZKP75CvOlQylNhV4"  # Bill
+VOICE_ID = os.environ.get("VOICE_ID", "").strip() or "zfBanOXcD2coG8ktbXsn"  # chosen Persian voice
 OUT = "docs/r"; os.makedirs(OUT, exist_ok=True)
 RAQM = features.check("raqm")
 OUTRO_KEY = "همیشه چیلک پرواز"
@@ -35,22 +35,30 @@ if os.environ.get("VOICE_FILE"):
     voice = os.environ["VOICE_FILE"]
 else:
     from free_tts import say, char_starts
-    ew = say(TEXT, voice)
-    if ew is not None: starts = char_starts(TEXT, ew)
-    for model in (() if ew is not None or not os.environ.get("ELEVEN_KEY") else ("eleven_v3", "eleven_multilingual_v2")):
+    TT = TEXT.replace("چیلک", "چیلَک")  # pronunciation hint (Chi-LAK)
+    ok = False
+    for model in (("eleven_v3", "eleven_multilingual_v2") if os.environ.get("ELEVEN_KEY") else ()):
         try:
             req = urllib.request.Request(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}/with-timestamps?output_format=mp3_44100_128",
-                data=json.dumps({"text": TEXT, "model_id": model}).encode(),
+                data=json.dumps({"text": TT, "model_id": model}).encode(),
                 headers={"xi-api-key": os.environ["ELEVEN_KEY"], "Content-Type": "application/json"})
             r = json.loads(urllib.request.urlopen(req, timeout=180).read())
             open(voice, "wb").write(base64.b64decode(r["audio_base64"]))
             al = r.get("alignment") or r.get("normalized_alignment") or {}
-            if al.get("characters") and len(al["characters"]) == len(TEXT):
-                starts = al["character_start_times_seconds"]
-            print("voice ok:", model, "timing", bool(starts)); break
+            ch, st = al.get("characters") or [], al.get("character_start_times_seconds") or []
+            if "\u064e" not in TEXT:
+                pairs = [(c, s) for c, s in zip(ch, st) if c != "\u064e"]
+                ch, st = [c for c, _ in pairs], [s for _, s in pairs]
+            if ch and len(ch) == len(TEXT):
+                starts = st
+            ok = True
+            print("voice ok:", model, VOICE_ID, "timing", bool(starts)); break
         except Exception as e:
             print("voice failed", model, e)
+    if not ok:  # fallback: free voices (Gemini / Edge)
+        ew = say(TEXT, voice)
+        if ew is not None: starts = char_starts(TEXT, ew)
 
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", voice, "-ac", "1", "-ar", "16000", f"{OUT}/{ID}_v.wav"], check=True)
 import wave
