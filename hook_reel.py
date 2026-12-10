@@ -21,7 +21,7 @@ if not QUERY and os.environ.get("STYLE", "").strip() == "toy" and os.environ.get
               "(e.g. 'Toyota Corolla Cross 2026'). If no specific car, return a fitting generic car type.\n\n"
               + os.environ.get("TITLE", "") + "\n" + os.environ.get("VOICE_TEXT", ""))
         _r = urllib.request.Request(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + os.environ["GEMINI_KEY"],
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=" + os.environ["GEMINI_KEY"],
             data=json.dumps({"contents": [{"parts": [{"text": _q}]}]}).encode(), headers={"Content-Type": "application/json"})
         QUERY = json.loads(urllib.request.urlopen(_r, timeout=60).read())["candidates"][0]["content"]["parts"][0]["text"].strip().splitlines()[0][:80]
         print("auto query:", QUERY)
