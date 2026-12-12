@@ -64,7 +64,7 @@ jobs:
           # keep only the last 40 reels to stay small
           ls -t docs/r/*.mp4 2>/dev/null | tail -n +41 | while read f; do rm -f "$f" "${f%.mp4}.jpg"; done
           git config user.name chilak-bot && git config user.email bot@chilakparvaz.co.ir
-          git add -A docs && git commit -qm "reel $ID" && git push -q
+          git add -A docs && git commit -qm "reel $ID" && for i in 1 2 3 4 5; do git pull --rebase -q && git push -q && break; sleep 7; done; [ "$(git rev-parse HEAD)" = "$(git rev-parse @{u})" ]
       - name: wait for pages + send to Make (manual runs = preview only)
         run: |
           export URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/r/$ID.mp4"

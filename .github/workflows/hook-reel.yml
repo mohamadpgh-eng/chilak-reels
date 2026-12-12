@@ -52,4 +52,4 @@ jobs:
         run: |
           git config user.name chilak-bot && git config user.email bot@chilakparvaz.co.ir
           git pull -q --rebase || true
-          git add -A docs && git commit -qm "hook reel $ID" && git push -q
+          git add -A docs && git commit -qm "hook reel $ID" && for i in 1 2 3 4 5; do git pull --rebase -q && git push -q && break; sleep 7; done; [ "$(git rev-parse HEAD)" = "$(git rev-parse @{u})" ]
