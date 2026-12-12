@@ -16,7 +16,8 @@ jobs:
       - run: python tools/raw_photos.py
         env:
           CARS_JSON: ${{ inputs.cars_json }}
+      - run: pip install -q pillow && python tools/split_raw.py   # resize + split into <6.3MB parts for Drive
       - run: |
-          ls -t raw-zips/*.zip | tail -n +5 | xargs -r rm -f   # keep last 4 zips
+          ls -t raw-zips/*.zip | tail -n +13 | xargs -r rm -f   # keep last ~4 weeks of parts
           git config user.name chilak-bot && git config user.email bot@chilakparvaz.co.ir
           git add -A raw-zips && git commit -qm "raw photos $(date +%F)" && git push -q || echo "nothing new"
