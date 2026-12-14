@@ -57,6 +57,8 @@ MODEL_WORDS = [w.lower() for w in (J.get("model_words") or "").split() if len(w)
 
 def fetch_photo(url, path):
     from PIL import Image
+    m = re.search(r"drive\.google\.com/.*?(?:id=|/d/)([\w-]{20,})", url)
+    if m: url = f"https://drive.google.com/thumbnail?id={m.group(1)}&sz=w1600"   # Drive download links can return an HTML page
     im = Image.open(io.BytesIO(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read())).convert("RGB")
     if im.width < 500: raise ValueError("photo too small")
     im.save(path, quality=92); return path
@@ -66,8 +68,8 @@ def is_exact_car(path):
     """Gemini vision check: is this really a photo of exactly this car model? (unrelated photos are never used)"""
     from PIL import Image
     im = Image.open(path).convert("RGB"); im.thumbnail((768, 768)); buf = io.BytesIO(); im.save(buf, "JPEG", quality=85)
-    q = (f"Is this a real photograph whose main subject is the exterior of a {CAR}? It must be exactly this make and model "
-         "(a different model of the same brand = NO; a toy, drawing, 3D render, interior-only or engine-only photo = NO). "
+    q = (f"Is this a real photograph whose main subject is the exterior of a {CAR}? It must be this make and model name; any generation, "
+         "facelift, year or trim of the same model is fine (a different model of the same brand = NO; a toy, drawing, 3D render, interior-only or engine-only photo = NO). "
          "Answer only YES or NO.")
     for model in ("gemini-flash-latest", "gemini-flash-lite-latest"):
         try:
@@ -80,7 +82,7 @@ def is_exact_car(path):
             print("photo check", model, os.path.basename(path), ans.strip()[:20]); return ans.strip().upper().startswith("YES")
         except Exception as e:
             print("photo check failed", model, e)
-    return False  # can't verify -> don't use
+    return None  # could not ask (quota / error)
 
 
 def is_topic_photo(path):
@@ -103,7 +105,7 @@ def is_topic_photo(path):
             print("topic photo check", model, os.path.basename(path), ans.strip()[:20]); return ans.strip().upper().startswith("YES")
         except Exception as e:
             print("topic photo check failed", model, e)
-    return False
+    return None
 
 
 photo = None
@@ -117,7 +119,8 @@ CHECK = is_exact_car if CAR else is_topic_photo   # one car -> exactly that mode
 if not photo and os.environ.get("PHOTO", "").startswith("http"):  # the post's photo, only if it passes the check
     try:
         pp = fetch_photo(os.environ["PHOTO"], f"{TMP}/{ID}_p.jpg")
-        if CHECK(pp): photo = pp
+        ok = CHECK(pp)
+        if ok or (ok is None and CAR): photo = pp   # car post: the bot already checked this photo when the post went out; keep it if vision is down
     except Exception as e: print("spec: post photo failed", e)
 QUERIES = [J.get("photo_query") or ""] + ([] if CAR else [J.get("generic_query") or "", " ".join((J.get("generic_query") or "").split()[:2])])
 for q in [q for i, q in enumerate(QUERIES) if q.strip() and q not in QUERIES[:i]]:  # Wikimedia Commons: file name must name the model + vision check
@@ -140,7 +143,8 @@ for q in [q for i, q in enumerate(QUERIES) if q.strip() and q not in QUERIES[:i]
             if re.search(r"interior|engine|dashboard|badge|logo|emblem|seat|toy|diecast|lego|model car", title): continue
             try:
                 tried += 1; pp = fetch_photo(ii.get("thumburl") or ii["url"], f"{TMP}/{ID}_c{tried}.jpg")
-                if CHECK(pp): photo = pp; break
+                ok = CHECK(pp)
+                if ok or (ok is None and CAR and MODEL_WORDS): photo = pp; break   # vision down: file name already names the exact model
             except Exception as e: print("spec: commons photo failed", e)
     except Exception as e:
         print("spec: commons search failed", e)
