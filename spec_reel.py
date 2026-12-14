@@ -27,7 +27,8 @@ The post may be car news, import rules, prices, a car intro or a comparison. Ret
  "subtitle": one short formal Persian line summarising the news (max 6 words),
  "en_tag": English make + model of the main car in capitals (e.g. "TOYOTA CAMRY"), or "" if the post is not about one car,
  "photo_query": English Wikimedia Commons search for a real photo of that exact car (e.g. "Toyota Camry XV70"), or a fitting generic one,
- "specs": 2-4 pairs [Persian label max 3 words, Persian value max 5 words] = the key facts/numbers taken ONLY from the post text (never invent numbers),
+ "specs": 2-4 pairs [Persian label max 3 words, Persian value max 5 words] = the key facts/numbers taken ONLY from the post text (never invent numbers), ordered so the MOST important or surprising fact is LAST,
+ "hook": an on-screen hook in FORMAL Persian, max 7 words, that makes viewers watch to the end and points to that last fact, e.g. "نکته‌ی آخر از همه مهم‌تر است" / "تا پایان ببینید؛ رقم آخر مهم است" / "مهم‌ترین بخش خبر در انتهاست" (no slang, no exclamation mark),
  "model_words": the model name word(s) in English that a photo file name must contain, e.g. "Camry" or "Land Cruiser", or "",
  "cta": short FORMAL Persian line inviting comments, max 7 words, e.g. "نظر شما چیست؟ در کامنت بنویسید"}}
 All Persian text must be formal written Persian (رسمی), no slang, no exclamations, no words like «واو» or «وای»."""
@@ -81,6 +82,29 @@ def is_exact_car(path):
     return False  # can't verify -> don't use
 
 
+def is_topic_photo(path):
+    """news that is not about one car model: the photo must clearly fit the story (trucks, port, customs...), calm and neutral"""
+    from PIL import Image
+    im = Image.open(path).convert("RGB"); im.thumbnail((768, 768)); buf = io.BytesIO(); im.save(buf, "JPEG", quality=85)
+    topic = f"{TITLE} — {J.get('subtitle', '')} ({J.get('photo_query', '')})"
+    q = (f"News story: {topic}\nIs this a real, calm photograph whose main subject clearly fits this story (for example trucks for trucking news, "
+         "a port or ship for shipping news, a customs area for customs news, cars for car-market news)? Answer NO for accidents, fire, smoke, "
+         "explosions, war, weapons, soldiers, police, people or faces as the main subject, maps, charts, documents, text, logos, drawings, "
+         "old black-and-white photos or anything unrelated. Answer only YES or NO.")
+    for model in ("gemini-flash-latest", "gemini-flash-lite-latest"):
+        try:
+            req = urllib.request.Request(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=" + os.environ["GEMINI_KEY"],
+                data=json.dumps({"contents": [{"parts": [{"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}},
+                                                         {"text": q}]}], "generationConfig": {"temperature": 0}}).encode(),
+                headers={"Content-Type": "application/json"})
+            ans = json.loads(urllib.request.urlopen(req, timeout=60).read())["candidates"][0]["content"]["parts"][0]["text"]
+            print("topic photo check", model, os.path.basename(path), ans.strip()[:20]); return ans.strip().upper().startswith("YES")
+        except Exception as e:
+            print("topic photo check failed", model, e)
+    return False
+
+
 photo = None
 if os.environ.get("USER_PHOTO", "").startswith("http"):  # photo the admin sent in Bale as a replacement: always used
     try: photo = fetch_photo(os.environ["USER_PHOTO"], f"{TMP}/{ID}_u.jpg")
@@ -88,12 +112,13 @@ if os.environ.get("USER_PHOTO", "").startswith("http"):  # photo the admin sent 
 if not photo and J.get("slug") in slugs:  # our own photos of this exact car
     pics = sorted(glob.glob(f"photos/{J['slug']}/*.*"))
     photo = pics[int(hashlib.md5(ID.encode()).hexdigest(), 16) % len(pics)]
-if not photo and CAR and os.environ.get("PHOTO", "").startswith("http"):  # the post's photo, only if it is that exact car
+CHECK = is_exact_car if CAR else is_topic_photo   # one car -> exactly that model; general news -> a photo that fits the story
+if not photo and os.environ.get("PHOTO", "").startswith("http"):  # the post's photo, only if it passes the check
     try:
         pp = fetch_photo(os.environ["PHOTO"], f"{TMP}/{ID}_p.jpg")
-        if is_exact_car(pp): photo = pp
+        if CHECK(pp): photo = pp
     except Exception as e: print("spec: post photo failed", e)
-if not photo and CAR and J.get("photo_query"):  # Wikimedia Commons: file name must name the model + vision check
+if not photo and J.get("photo_query"):  # Wikimedia Commons: file name must name the model + vision check
     try:
         api = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({
             "action": "query", "format": "json", "generator": "search", "gsrnamespace": 6, "gsrlimit": 40,
@@ -110,11 +135,11 @@ if not photo and CAR and J.get("photo_query"):  # Wikimedia Commons: file name m
             if re.search(r"interior|engine|dashboard|badge|logo|emblem|seat|toy|diecast|lego|model car", title): continue
             try:
                 tried += 1; pp = fetch_photo(ii.get("thumburl") or ii["url"], f"{TMP}/{ID}_c{tried}.jpg")
-                if is_exact_car(pp): photo = pp; break
+                if CHECK(pp): photo = pp; break
             except Exception as e: print("spec: commons photo failed", e)
     except Exception as e:
         print("spec: commons search failed", e)
-if photo:  # remove the photo's background -> car alone on the white card (like the website)
+if photo and CAR:  # remove the photo's background -> car alone on the white card (like the website)
     try:
         from PIL import Image
         from rembg import remove, new_session
@@ -129,19 +154,51 @@ if photo:  # remove the photo's background -> car alone on the white card (like 
         print("cutout failed, keeping full photo", e)
 print("photo:", photo or "none (branded card without photo)")
 
-# ---- narration: the post's own formal text, read as written (no hooks, no slang) ----
-src = re.sub(r"https?://\S+|[@#]\S+", " ", CAPTION)
-src = re.sub(r"[^\u0600-\u06FF\u200c0-9A-Za-z.,،؛:؟?!()«»%\-\s]", " ", src)   # emojis / symbols out
+# ---- narration: formal voice text from the bot (VOICE_TEXT), else the post text without source / ads / bio lines ----
+ONES = ["", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده"]
+TENS = ["", "", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"]
+HUNDS = ["", "صد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد"]
+def words3(n):
+    out = []
+    if n >= 100: out.append(HUNDS[n // 100]); n %= 100
+    if n >= 20: out.append(TENS[n // 10]); n %= 10
+    if n: out.append(ONES[n])
+    return " و ".join(out)
+def fa_words(n):
+    if n == 0: return "صفر"
+    out = []
+    for size, name in ((10 ** 12, "هزار میلیارد"), (10 ** 9, "میلیارد"), (10 ** 6, "میلیون"), (1000, "هزار"), (1, "")):
+        if n >= size:
+            k, n = divmod(n, size); out.append((words3(k) + " " + name).strip() if not (size == 1000 and k == 1) else "هزار")
+    return " و ".join(out)
+def say_numbers(t):  # 9500 -> نه هزار و پانصد (the voice misreads digits), 2.5 -> دو ممیز پنج, 20% -> بیست درصد
+    t = t.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    t = re.sub(r"(?<=\d)[,٬،](?=\d{3}\b)", "", t)
+    t = re.sub(r"(\d+)[.٫/](\d+)", lambda m: fa_words(int(m.group(1))) + " ممیز " + fa_words(int(m.group(2))), t)
+    t = re.sub(r"\d+", lambda m: fa_words(int(m.group())) if len(m.group()) <= 15 else m.group(), t)
+    return t.replace("٪", " درصد").replace("%", " درصد")
+VT = os.environ.get("VOICE_TEXT", "").strip()
+if VT:
+    src = VT
+else:
+    lines = []
+    for l in re.sub("<[^>]+>", "", os.environ.get("CAPTION", "")).split("\n"):
+        l = l.strip()
+        if not l or re.search(r"منبع|لینک|بیو|مشاوره|تلگرام|روبیکا|ربات|کامنت|نظرت|سؤال واردات|سوال واردات|@|#|https?://", l): continue
+        lines.append(l if re.search(r"[.؟?!؛:]$", l) else l + ".")   # each line its own sentence -> correct pauses
+    src = " ".join(lines)
+src = re.sub(r"https?://\S+|[@#]\S+", " ", src)
+src = re.sub(r"[^\u0600-\u06FF\u200c0-9A-Za-z.,،؛:؟?!()«»%٪\-\s]", " ", src)   # emojis / symbols out
 src = re.sub(r"\s+", " ", src).replace("!", ".").strip()
 sents, n = [], 0
 for snt in re.split(r"(?<=[.؟?؛])\s+", src):
     k = len(snt.split())
     if k < 2: continue
-    if n + k > 75 and sents: break
+    if n + k > (130 if VT else 75) and sents: break
     sents.append(snt.strip()); n += k
 body = " ".join(sents) or (J.get("title", "") + " " + J.get("title_accent", ""))
-parts = [body, OUTRO]
-TEXT = " ".join(p.strip().rstrip(".") + "." for p in parts if p.strip())
+parts = [body] if "چیلک پرواز" in body else [body, OUTRO]
+TEXT = say_numbers(" ".join(p.strip().rstrip(".") + "." for p in parts if p.strip()))
 print("narration:", TEXT)
 
 # ---- voice (ElevenLabs, free fallback) ----
@@ -174,7 +231,8 @@ cta_time = max(row_times[-1] + 0.8, (VD or DUR) - 4)
 tracks = sorted(glob.glob("music/*.m4a"))
 data = {"photo": photo or "", "logo": "assets/logo-brand.png", "fontdir": "fonts",
         "label": J.get("label") or "مجله واردات خودرو", "title": J.get("title", ""), "title_accent": J.get("title_accent", ""),
-        "subtitle": J.get("subtitle", ""), "en_tag": J.get("en_tag", "")[:40], "specs": specs, "highlight": 0,
+        "subtitle": J.get("subtitle", ""), "en_tag": J.get("en_tag", "")[:40], "specs": specs, "highlight": len(specs) - 1,
+        "hook": re.sub(r"[!！]+", "", J.get("hook") or "نکته‌ی آخر از همه مهم‌تر است")[:60],
         "cta": J.get("cta") or "نظر شما چیست؟ در کامنت بنویسید", "duration": DUR, "row_times": row_times, "cta_time": cta_time,
         "char": ["assets/char/00.png", "assets/char/01.png"], "cover": f"{OUT}/{ID}.jpg"}
 if ok: data["voice"] = voice

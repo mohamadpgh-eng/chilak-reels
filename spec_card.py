@@ -130,6 +130,16 @@ CTW = 820 if D.get("char") else 960
 cta = Image.new("RGBA", (CTW, 120), (0, 0, 0, 0)); cd = ImageDraw.Draw(cta)
 cd.rounded_rectangle((0, 0, CTW - 1, 119), 60, fill=INK)
 cd.text((CTW / 2, 60), fa(D["cta"]), font=VB(34 if D.get("char") else 40), fill=(255, 255, 255), anchor="mm", **KW)
+# hook: red pill on the photo card's bottom edge ("the last fact matters most") -> people watch to the end
+HOOK = (D.get("hook") or "").strip()
+hook_im = None
+if HOOK:
+    _d0 = ImageDraw.Draw(Image.new("RGBA", (1, 1))); fh = VB(40)
+    while _d0.textlength(fa(HOOK), font=fh, **KW) > 860 and fh.size > 26: fh = VB(fh.size - 2)
+    _hw = int(_d0.textlength(fa(HOOK), font=fh, **KW)) + 96
+    hook_im = Image.new("RGBA", (_hw, 96), (0, 0, 0, 0)); _hd = ImageDraw.Draw(hook_im)
+    _hd.rounded_rectangle((0, 0, _hw - 1, 95), 48, fill=RED + (255,))
+    _hd.text((_hw / 2, 48), fa(HOOK), font=fh, fill=(255, 255, 255), anchor="mm", **KW)
 CHARS = []
 for f in D.get("char", []):
     c = Image.open(f).convert("RGBA"); c = c.resize((int(190 * c.width / c.height), 190), Image.LANCZOS); CHARS.append(c)
@@ -158,6 +168,12 @@ def frame(t):
         c = car_frame((0.96 + 0.06 * min(1, t / DUR)) if CUT else (1.10 - 0.08 * min(1, t / DUR))).convert("RGBA"); c.putalpha(cmask)
         paste_a(im, c, (CX0, CY0 + dy), a)
         paste_a(im, en_im, (CX0, CY0 + dy), prog(t, 1.2))
+    # hook
+    if hook_im is not None:
+        a = prog(t, 0.9, 0.5)
+        s = (1 + 0.03 * math.sin((t - 1.4) * 5)) if a >= 1 else 0.85 + 0.15 * a
+        h2 = hook_im.resize((int(hook_im.width * s), int(hook_im.height * s)), Image.LANCZOS) if s != 1 else hook_im
+        paste_a(im, h2, (W / 2 - h2.width / 2, CY0 + CH - h2.height / 2 - 6), a)
     # rows
     for i, r in enumerate(row_imgs):
         st = D.get("row_times", [1.6 + k * 0.45 for k in range(len(row_imgs))])[i]; a = prog(t, st, 0.55)
