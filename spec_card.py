@@ -48,12 +48,33 @@ def shadow(size, rad, blur=28, alpha=60):
 
 # car card
 CX0, CY0, CW, CH = 60, 500, 960, 560
-car = Image.open(D["photo"]).convert("RGB")
+if D.get("photo"):
+    car = Image.open(D["photo"]); car = car.convert("RGBA" if car.mode in ("RGBA", "LA", "P") and D["photo"].endswith(".png") else "RGB")
+else:  # no verified photo of the exact car -> branded panel instead of an unrelated picture
+    car = Image.new("RGB", (CW, CH), (14, 30, 66)); _cd = ImageDraw.Draw(car)
+    for _y in range(CH):
+        _k = _y / CH; _cd.line((0, _y, CW, _y), fill=(int(14 + 22 * _k), int(30 + 40 * _k), int(66 + 70 * _k)))
+    _lg = Image.open(D.get("logo", "logo.png")).convert("RGBA"); _lg = _lg.resize((340, int(340 * _lg.height / _lg.width)), Image.LANCZOS)
+    _wh = Image.new("RGBA", _lg.size, (255, 255, 255, 255)); _wh.putalpha(_lg.getchannel("A"))
+    car.paste(_wh, ((CW - _lg.width) // 2, int(CH * 0.42 - _lg.height / 2)), _wh)
+    _cd.text((CW / 2, CH * 0.80), fa(D.get("label") or "مجله واردات خودرو"), font=VB(44), fill=(255, 255, 255), anchor="mm", **KW)
 for box in D.get("hide", []):  # cover AI-garbled plates etc.
     ImageDraw.Draw(car).rounded_rectangle(box, 8, fill=(30, 30, 32))
 crop = D.get("crop")
 if crop: car = car.crop(crop)
+CUT = car.mode == "RGBA"  # background already removed -> car on a white card with a soft floor shadow
+if CUT:
+    _fl = Image.new("L", (CW, CH), 0)
+    ImageDraw.Draw(_fl).ellipse((CW * 0.14, CH * 0.80, CW * 0.86, CH * 0.92), fill=110)
+    FLOOR = _fl.filter(ImageFilter.GaussianBlur(22))
 def car_frame(zoom):
+    if CUT:
+        base = Image.new("RGB", (CW, CH), (255, 255, 255))
+        base.paste((205, 205, 210), (0, 0), FLOOR)
+        s = min(CW * 0.86 / car.width, CH * 0.74 / car.height) * zoom
+        im = car.resize((int(car.width * s), int(car.height * s)), Image.LANCZOS)
+        base.paste(im, ((CW - im.width) // 2, int(CH * 0.86) - im.height), im)
+        return base
     s = max(CW / car.width, CH / car.height) * zoom
     im = car.resize((int(car.width * s), int(car.height * s)), Image.LANCZOS)
     x = (im.width - CW) // 2; y = (im.height - CH) // 2
@@ -69,8 +90,13 @@ for i, (lab, val) in enumerate(ROWS):
     hl = i == D.get("highlight", 0)
     d.rounded_rectangle((0, 0, RW - 1, RH - 1), 30, fill=CARD + (255,), outline=RED if hl else (225, 218, 210), width=4 if hl else 2)
     d.ellipse((RW - 58, RH / 2 - 9, RW - 40, RH / 2 + 9), fill=RED if hl else BLUE)
-    d.text((RW - 76, RH / 2), fa(lab), font=VB(38), fill=INK, anchor="rm", **KW)
-    d.text((36, RH / 2), fa(val), font=VM(34), fill=RED if hl else MUTED, anchor="lm", **KW)
+    fl = VB(38)
+    while d.textlength(fa(lab), font=fl, **KW) > RW * 0.48 and fl.size > 24: fl = VB(fl.size - 2)
+    lw_ = d.textlength(fa(lab), font=fl, **KW)
+    fv = VM(34)
+    while d.textlength(fa(val), font=fv, **KW) > RW - lw_ - 150 and fv.size > 22: fv = VM(fv.size - 2)
+    d.text((RW - 76, RH / 2), fa(lab), font=fl, fill=INK, anchor="rm", **KW)
+    d.text((36, RH / 2), fa(val), font=fv, fill=RED if hl else MUTED, anchor="lm", **KW)
     row_imgs.append(im)
 row_sh, row_pad = shadow((RW, RH), 30, 18, 35)
 
@@ -88,17 +114,25 @@ def text_img(txt, font, fill):
     return im
 
 lab_im = text_img("— " + D["label"], VB(34), RED)
-t1 = text_img(D["title"], TITR(112), INK)
-t2 = text_img(D["title_accent"], TITR(112), RED)
+TS = 112  # shrink the headline until title + accent fit on one line
+while True:
+    t1 = text_img(D["title"], TITR(TS), INK)
+    t2 = text_img(D["title_accent"], TITR(TS), RED) if D["title_accent"].strip() else Image.new("RGBA", (20, 1))
+    if t1.width + t2.width + 6 <= W - 120 or TS <= 56: break
+    TS -= 6
+TY = 318 + (112 - TS) * 0.6
 sub_im = text_img(D["subtitle"], VM(34), MUTED)
-en_im = Image.new("RGBA", (CW, 70), (0, 0, 0, 0)); ImageDraw.Draw(en_im).text((34, 30), D["en_tag"], font=EN(30), fill=INK)
-CTW = 720 if D.get("char") else 960
+en_im = Image.new("RGBA", (CW, 70), (0, 0, 0, 0))
+if D.get("en_tag"):
+    _ed = ImageDraw.Draw(en_im); _tw = _ed.textlength(D["en_tag"], font=EN(30))
+    _ed.rounded_rectangle((22, 22, 46 + _tw, 70), 22, fill=(255, 255, 255, 215)); _ed.text((34, 28), D["en_tag"], font=EN(30), fill=INK)
+CTW = 820 if D.get("char") else 960
 cta = Image.new("RGBA", (CTW, 120), (0, 0, 0, 0)); cd = ImageDraw.Draw(cta)
 cd.rounded_rectangle((0, 0, CTW - 1, 119), 60, fill=INK)
 cd.text((CTW / 2, 60), fa(D["cta"]), font=VB(34 if D.get("char") else 40), fill=(255, 255, 255), anchor="mm", **KW)
 CHARS = []
 for f in D.get("char", []):
-    c = Image.open(f).convert("RGBA"); c = c.resize((int(300 * c.width / c.height), 300), Image.LANCZOS); CHARS.append(c)
+    c = Image.open(f).convert("RGBA"); c = c.resize((int(190 * c.width / c.height), 190), Image.LANCZOS); CHARS.append(c)
 foot = text_img("@chilak_parvaz  |  همیشه چیلک پرواز", VM(28), MUTED)
 
 def frame(t):
@@ -114,14 +148,14 @@ def frame(t):
     # title block (right aligned)
     a = prog(t, 0.15); paste_a(im, lab_im, (W - 60 - lab_im.width + 40 * (1 - a), 282), a)
     a = prog(t, 0.25, 0.7); x = W - 60 - t1.width
-    paste_a(im, t1, (x + 60 * (1 - a), 318), a)
-    a2 = prog(t, 0.45, 0.7); paste_a(im, t2, (x - t2.width + 20 - 60 * (1 - a2), 318), a2)
+    paste_a(im, t1, (x + 60 * (1 - a), TY), a)
+    a2 = prog(t, 0.45, 0.7); paste_a(im, t2, (x - t2.width - 6 - 60 * (1 - a2), TY), a2)
     a = prog(t, 0.7); paste_a(im, sub_im, (W - 60 - sub_im.width, 445 + 20 * (1 - a)), a)
     # car card
     a = prog(t, 0.6, 0.9); dy = 80 * (1 - a)
     if a > 0:
         paste_a(im, card_sh, (CX0 - card_pad, CY0 - card_pad + dy), a)
-        c = car_frame(1.10 - 0.08 * min(1, t / DUR)).convert("RGBA"); c.putalpha(cmask)
+        c = car_frame((0.96 + 0.06 * min(1, t / DUR)) if CUT else (1.10 - 0.08 * min(1, t / DUR))).convert("RGBA"); c.putalpha(cmask)
         paste_a(im, c, (CX0, CY0 + dy), a)
         paste_a(im, en_im, (CX0, CY0 + dy), prog(t, 1.2))
     # rows
@@ -137,8 +171,8 @@ def frame(t):
     paste_a(im, c2, (cx - c2.width / 2, 1680 - c2.height / 2 + 40 * (1 - a)), a)
     if CHARS:
         ca = prog(t, 1.0, 0.7); ch = CHARS[int(t * 0.7) % len(CHARS)] if t > 2 else CHARS[0]
-        bob = 6 * math.sin(t * 3)
-        paste_a(im, ch, (40 - 200 * (1 - ca), 1600 + bob), ca)
+        bob = 4 * math.sin(t * 3)
+        paste_a(im, ch, (50 - 200 * (1 - ca), 1690 + bob), ca)
     paste_a(im, foot, (W / 2 - foot.width / 2, 1790), prog(t, st + 0.3))
     # fade out
     if t > DUR - 0.5:
