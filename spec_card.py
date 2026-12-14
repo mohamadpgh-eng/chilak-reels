@@ -48,12 +48,33 @@ def shadow(size, rad, blur=28, alpha=60):
 
 # car card
 CX0, CY0, CW, CH = 60, 500, 960, 560
-car = Image.open(D["photo"]).convert("RGB")
+if D.get("photo"):
+    car = Image.open(D["photo"]); car = car.convert("RGBA" if car.mode in ("RGBA", "LA", "P") and D["photo"].endswith(".png") else "RGB")
+else:  # no verified photo of the exact car -> branded panel instead of an unrelated picture
+    car = Image.new("RGB", (CW, CH), (14, 30, 66)); _cd = ImageDraw.Draw(car)
+    for _y in range(CH):
+        _k = _y / CH; _cd.line((0, _y, CW, _y), fill=(int(14 + 22 * _k), int(30 + 40 * _k), int(66 + 70 * _k)))
+    _lg = Image.open(D.get("logo", "logo.png")).convert("RGBA"); _lg = _lg.resize((340, int(340 * _lg.height / _lg.width)), Image.LANCZOS)
+    _wh = Image.new("RGBA", _lg.size, (255, 255, 255, 255)); _wh.putalpha(_lg.getchannel("A"))
+    car.paste(_wh, ((CW - _lg.width) // 2, int(CH * 0.42 - _lg.height / 2)), _wh)
+    _cd.text((CW / 2, CH * 0.80), fa(D.get("label") or "مجله واردات خودرو"), font=VB(44), fill=(255, 255, 255), anchor="mm", **KW)
 for box in D.get("hide", []):  # cover AI-garbled plates etc.
     ImageDraw.Draw(car).rounded_rectangle(box, 8, fill=(30, 30, 32))
 crop = D.get("crop")
 if crop: car = car.crop(crop)
+CUT = car.mode == "RGBA"  # background already removed -> car on a white card with a soft floor shadow
+if CUT:
+    _fl = Image.new("L", (CW, CH), 0)
+    ImageDraw.Draw(_fl).ellipse((CW * 0.14, CH * 0.80, CW * 0.86, CH * 0.92), fill=110)
+    FLOOR = _fl.filter(ImageFilter.GaussianBlur(22))
 def car_frame(zoom):
+    if CUT:
+        base = Image.new("RGB", (CW, CH), (255, 255, 255))
+        base.paste((205, 205, 210), (0, 0), FLOOR)
+        s = min(CW * 0.86 / car.width, CH * 0.74 / car.height) * zoom
+        im = car.resize((int(car.width * s), int(car.height * s)), Image.LANCZOS)
+        base.paste(im, ((CW - im.width) // 2, int(CH * 0.86) - im.height), im)
+        return base
     s = max(CW / car.width, CH / car.height) * zoom
     im = car.resize((int(car.width * s), int(car.height * s)), Image.LANCZOS)
     x = (im.width - CW) // 2; y = (im.height - CH) // 2
@@ -134,7 +155,7 @@ def frame(t):
     a = prog(t, 0.6, 0.9); dy = 80 * (1 - a)
     if a > 0:
         paste_a(im, card_sh, (CX0 - card_pad, CY0 - card_pad + dy), a)
-        c = car_frame(1.10 - 0.08 * min(1, t / DUR)).convert("RGBA"); c.putalpha(cmask)
+        c = car_frame((0.96 + 0.06 * min(1, t / DUR)) if CUT else (1.10 - 0.08 * min(1, t / DUR))).convert("RGBA"); c.putalpha(cmask)
         paste_a(im, c, (CX0, CY0 + dy), a)
         paste_a(im, en_im, (CX0, CY0 + dy), prog(t, 1.2))
     # rows
