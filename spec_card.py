@@ -69,8 +69,13 @@ for i, (lab, val) in enumerate(ROWS):
     hl = i == D.get("highlight", 0)
     d.rounded_rectangle((0, 0, RW - 1, RH - 1), 30, fill=CARD + (255,), outline=RED if hl else (225, 218, 210), width=4 if hl else 2)
     d.ellipse((RW - 58, RH / 2 - 9, RW - 40, RH / 2 + 9), fill=RED if hl else BLUE)
-    d.text((RW - 76, RH / 2), fa(lab), font=VB(38), fill=INK, anchor="rm", **KW)
-    d.text((36, RH / 2), fa(val), font=VM(34), fill=RED if hl else MUTED, anchor="lm", **KW)
+    fl = VB(38)
+    while d.textlength(fa(lab), font=fl, **KW) > RW * 0.48 and fl.size > 24: fl = VB(fl.size - 2)
+    lw_ = d.textlength(fa(lab), font=fl, **KW)
+    fv = VM(34)
+    while d.textlength(fa(val), font=fv, **KW) > RW - lw_ - 150 and fv.size > 22: fv = VM(fv.size - 2)
+    d.text((RW - 76, RH / 2), fa(lab), font=fl, fill=INK, anchor="rm", **KW)
+    d.text((36, RH / 2), fa(val), font=fv, fill=RED if hl else MUTED, anchor="lm", **KW)
     row_imgs.append(im)
 row_sh, row_pad = shadow((RW, RH), 30, 18, 35)
 
@@ -88,10 +93,18 @@ def text_img(txt, font, fill):
     return im
 
 lab_im = text_img("— " + D["label"], VB(34), RED)
-t1 = text_img(D["title"], TITR(112), INK)
-t2 = text_img(D["title_accent"], TITR(112), RED)
+TS = 112  # shrink the headline until title + accent fit on one line
+while True:
+    t1 = text_img(D["title"], TITR(TS), INK)
+    t2 = text_img(D["title_accent"], TITR(TS), RED) if D["title_accent"].strip() else Image.new("RGBA", (20, 1))
+    if t1.width + t2.width + 6 <= W - 120 or TS <= 56: break
+    TS -= 6
+TY = 318 + (112 - TS) * 0.6
 sub_im = text_img(D["subtitle"], VM(34), MUTED)
-en_im = Image.new("RGBA", (CW, 70), (0, 0, 0, 0)); ImageDraw.Draw(en_im).text((34, 30), D["en_tag"], font=EN(30), fill=INK)
+en_im = Image.new("RGBA", (CW, 70), (0, 0, 0, 0))
+if D.get("en_tag"):
+    _ed = ImageDraw.Draw(en_im); _tw = _ed.textlength(D["en_tag"], font=EN(30))
+    _ed.rounded_rectangle((22, 22, 46 + _tw, 70), 22, fill=(255, 255, 255, 215)); _ed.text((34, 28), D["en_tag"], font=EN(30), fill=INK)
 CTW = 720 if D.get("char") else 960
 cta = Image.new("RGBA", (CTW, 120), (0, 0, 0, 0)); cd = ImageDraw.Draw(cta)
 cd.rounded_rectangle((0, 0, CTW - 1, 119), 60, fill=INK)
@@ -114,8 +127,8 @@ def frame(t):
     # title block (right aligned)
     a = prog(t, 0.15); paste_a(im, lab_im, (W - 60 - lab_im.width + 40 * (1 - a), 282), a)
     a = prog(t, 0.25, 0.7); x = W - 60 - t1.width
-    paste_a(im, t1, (x + 60 * (1 - a), 318), a)
-    a2 = prog(t, 0.45, 0.7); paste_a(im, t2, (x - t2.width + 20 - 60 * (1 - a2), 318), a2)
+    paste_a(im, t1, (x + 60 * (1 - a), TY), a)
+    a2 = prog(t, 0.45, 0.7); paste_a(im, t2, (x - t2.width - 6 - 60 * (1 - a2), TY), a2)
     a = prog(t, 0.7); paste_a(im, sub_im, (W - 60 - sub_im.width, 445 + 20 * (1 - a)), a)
     # car card
     a = prog(t, 0.6, 0.9); dy = 80 * (1 - a)

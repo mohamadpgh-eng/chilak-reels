@@ -46,19 +46,15 @@ jobs:
             [ -s fonts/Vazirmatn-$w.ttf ] || curl -sfL -o fonts/Vazirmatn-$w.ttf https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/ttf/Vazirmatn-$w.ttf
           done
       - run: python gen_music.py
-      - name: "render (spec-card reel for car intro or compare with our photos, else toy hook reel, fallbacks kinetic or photo)"
+      - name: "render (card reel for every post; fallbacks kinetic text, then plain photo)"
         run: |
-          if [ -n "$VOICE_TEXT" ] && python spec_reel.py; then
-            echo "spec-card reel (our photos)"
-          elif [ -n "$VOICE_TEXT" ] && [ "${REEL_STYLE:-toy}" = "toy" ]; then
-            STYLE=toy python hook_reel.py || python kinetic.py || python render.py
-          elif [ -n "$VOICE_TEXT" ] && [ "${REEL_STYLE}" = "kinetic" ]; then
+          if python spec_reel.py; then
+            echo "card reel"
+          elif [ -n "$VOICE_TEXT" ]; then
             python kinetic.py || python render.py
           else
             python render.py
           fi
-        env:
-          REEL_STYLE: ${{ vars.REEL_STYLE }}
       - name: publish
         run: |
           # keep only the last 40 reels to stay small
