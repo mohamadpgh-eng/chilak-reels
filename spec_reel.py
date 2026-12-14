@@ -29,6 +29,7 @@ The post may be car news, import rules, prices, a car intro or a comparison. Ret
  "photo_query": English Wikimedia Commons search for a real photo of that exact car (e.g. "Toyota Camry XV70"), or a fitting generic one,
  "specs": 2-4 pairs [Persian label max 3 words, Persian value max 5 words] = the key facts/numbers taken ONLY from the post text (never invent numbers), ordered so the MOST important or surprising fact is LAST,
  "hook": an on-screen hook in FORMAL Persian, max 7 words, that makes viewers watch to the end and points to that last fact, e.g. "نکته‌ی آخر از همه مهم‌تر است" / "تا پایان ببینید؛ رقم آخر مهم است" / "مهم‌ترین بخش خبر در انتهاست" (no slang, no exclamation mark),
+ "generic_query": 2-3 plain English words for a generic Wikimedia Commons photo of the story's subject, no country or place names (e.g. "trucks queue border", "container port cranes", "car carrier ship", "customs inspection cars"),
  "model_words": the model name word(s) in English that a photo file name must contain, e.g. "Camry" or "Land Cruiser", or "",
  "cta": short FORMAL Persian line inviting comments, max 7 words, e.g. "نظر شما چیست؟ در کامنت بنویسید"}}
 All Persian text must be formal written Persian (رسمی), no slang, no exclamations, no words like «واو» or «وای»."""
@@ -118,12 +119,16 @@ if not photo and os.environ.get("PHOTO", "").startswith("http"):  # the post's p
         pp = fetch_photo(os.environ["PHOTO"], f"{TMP}/{ID}_p.jpg")
         if CHECK(pp): photo = pp
     except Exception as e: print("spec: post photo failed", e)
-if not photo and J.get("photo_query"):  # Wikimedia Commons: file name must name the model + vision check
+QUERIES = [J.get("photo_query") or ""] + ([] if CAR else [J.get("generic_query") or "", " ".join((J.get("generic_query") or "").split()[:2])])
+for q in [q for i, q in enumerate(QUERIES) if q.strip() and q not in QUERIES[:i]]:  # Wikimedia Commons: file name must name the model + vision check
+  if photo: break
+  print("spec: commons search", q)
+  if True:
     try:
         api = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode({
             "action": "query", "format": "json", "generator": "search", "gsrnamespace": 6, "gsrlimit": 40,
-            "gsrsearch": f"{J['photo_query']} filetype:bitmap", "prop": "imageinfo", "iiprop": "url|size|extmetadata", "iiurlwidth": 1600})
-        pages = json.loads(urllib.request.urlopen(urllib.request.Request(api, headers=UA), timeout=60).read())["query"]["pages"].values()
+            "gsrsearch": f"{q} filetype:bitmap", "prop": "imageinfo", "iiprop": "url|size|extmetadata", "iiurlwidth": 1600})
+        pages = json.loads(urllib.request.urlopen(urllib.request.Request(api, headers=UA), timeout=60).read()).get("query", {}).get("pages", {}).values()
         tried = 0
         for p in sorted(pages, key=lambda p: p.get("index", 99)):
             if tried >= 6: break
