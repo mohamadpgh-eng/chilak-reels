@@ -126,13 +126,13 @@ en_im = Image.new("RGBA", (CW, 70), (0, 0, 0, 0))
 if D.get("en_tag"):
     _ed = ImageDraw.Draw(en_im); _tw = _ed.textlength(D["en_tag"], font=EN(30))
     _ed.rounded_rectangle((22, 22, 46 + _tw, 70), 22, fill=(255, 255, 255, 215)); _ed.text((34, 28), D["en_tag"], font=EN(30), fill=INK)
-CTW = 720 if D.get("char") else 960
+CTW = 820 if D.get("char") else 960
 cta = Image.new("RGBA", (CTW, 120), (0, 0, 0, 0)); cd = ImageDraw.Draw(cta)
 cd.rounded_rectangle((0, 0, CTW - 1, 119), 60, fill=INK)
 cd.text((CTW / 2, 60), fa(D["cta"]), font=VB(34 if D.get("char") else 40), fill=(255, 255, 255), anchor="mm", **KW)
 CHARS = []
 for f in D.get("char", []):
-    c = Image.open(f).convert("RGBA"); c = c.resize((int(300 * c.width / c.height), 300), Image.LANCZOS); CHARS.append(c)
+    c = Image.open(f).convert("RGBA"); c = c.resize((int(190 * c.width / c.height), 190), Image.LANCZOS); CHARS.append(c)
 foot = text_img("@chilak_parvaz  |  همیشه چیلک پرواز", VM(28), MUTED)
 
 def frame(t):
@@ -171,8 +171,8 @@ def frame(t):
     paste_a(im, c2, (cx - c2.width / 2, 1680 - c2.height / 2 + 40 * (1 - a)), a)
     if CHARS:
         ca = prog(t, 1.0, 0.7); ch = CHARS[int(t * 0.7) % len(CHARS)] if t > 2 else CHARS[0]
-        bob = 6 * math.sin(t * 3)
-        paste_a(im, ch, (40 - 200 * (1 - ca), 1600 + bob), ca)
+        bob = 4 * math.sin(t * 3)
+        paste_a(im, ch, (50 - 200 * (1 - ca), 1690 + bob), ca)
     paste_a(im, foot, (W / 2 - foot.width / 2, 1790), prog(t, st + 0.3))
     # fade out
     if t > DUR - 0.5:
